@@ -37,6 +37,9 @@ Future initVersion() async {
     _version = "dirty";
   }
   try {
+    await methods.saveProperty(k: 'app_version', v: _version);
+  } catch (_) {}
+  try {
     _mutedVersion = await methods.loadProperty(k: _muteKey);
   } catch (_) {
     _mutedVersion = '';
