@@ -1,0 +1,273 @@
+import 'package:flutter/material.dart';
+import 'package:ionicons/ionicons.dart';
+import 'package:marie/src/rust/api/wax.dart' as rust;
+
+import '../basic/commons.dart';
+import '../basic/nav.dart';
+import '../configs/list_mode.dart';
+import '../configs/login_state.dart';
+import '../configs/recommend_links.dart';
+import '../configs/themes.dart';
+import '../configs/versions.dart';
+import '../i18n/i18n.dart';
+import '../theme/colors.dart';
+import '../widgets/controls.dart';
+import '../widgets/net_image.dart';
+import 'block_page.dart';
+import 'download_settings_page.dart';
+import 'line_check_page.dart';
+import 'reader_settings_page.dart';
+
+/// 「我的」: text recommendations, account card, then settings.
+class MePage extends StatefulWidget {
+  final double bottomInset;
+
+  const MePage({super.key, required this.bottomInset});
+
+  @override
+  State<MePage> createState() => _MePageState();
+}
+
+class _MePageState extends State<MePage> {
+  bool _checking = false;
+
+  @override
+  void initState() {
+    super.initState();
+    loginEvent.subscribe(_rebuild);
+    recommendLinksEvent.subscribe(_rebuild);
+    versionEvent.subscribe(_rebuild);
+    listModeEvent.subscribe(_rebuild);
+  }
+
+  @override
+  void dispose() {
+    loginEvent.unsubscribe(_rebuild);
+    recommendLinksEvent.unsubscribe(_rebuild);
+    versionEvent.unsubscribe(_rebuild);
+    listModeEvent.unsubscribe(_rebuild);
+    super.dispose();
+  }
+
+  void _rebuild(_) {
+    if (mounted) setState(() {});
+  }
+
+  Widget _profile() {
+    final c = context.c;
+    final logged = isLogin;
+    final avatar = loginAvatar;
+    return Container(
+      padding: const EdgeInsets.all(16),
+      decoration: BoxDecoration(color: c.card, borderRadius: BorderRadius.circular(14)),
+      child: Row(
+        children: [
+          ClipOval(
+            child: SizedBox(
+              width: 52,
+              height: 52,
+              child: logged && avatar.isNotEmpty
+                  ? NetImage(avatar)
+                  : Container(color: c.card2, child: Icon(Ionicons.person, size: 26, color: c.mute)),
+            ),
+          ),
+          const SizedBox(width: 12),
+          Expanded(
+            child: Column(
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [
+                Text(
+                  loginState == LoginState.logging
+                      ? '…'
+                      : (logged ? loginDisplayName : t('未登錄')),
+                  maxLines: 1,
+                  overflow: TextOverflow.ellipsis,
+                  style: TextStyle(fontSize: 16.5, fontWeight: FontWeight.w700, color: c.text),
+                ),
+                const SizedBox(height: 3),
+                Text(
+                  logged
+                      ? t('賬號：{a}', {'a': loginAccount})
+                      : t('登入後可收藏、評論、私信').replaceAll(RegExp(r'[、,，]\s*私信'), ''),
+                  maxLines: 1,
+                  overflow: TextOverflow.ellipsis,
+                  style: TextStyle(fontSize: 12.5, color: c.mute),
+                ),
+              ],
+            ),
+          ),
+          if (logged)
+            Pill(
+              t('登出'),
+              kind: PillKind.danger,
+              onTap: () async {
+                if (await confirmSheet(context, t('確定要登出嗎？'), ok: t('登出'), danger: true)) {
+                  await logoutAccount();
+                }
+              },
+            )
+          else if (loginState != LoginState.logging) ...[
+            Pill(t('登錄'), kind: PillKind.primary, onTap: () => openLogin(context)),
+            Pill(t('註冊'), onTap: () => openLogin(context, register: true)),
+          ],
+        ],
+      ),
+    );
+  }
+
+  Future<void> _clearCache() async {
+    if (!await confirmSheet(context, t('清除圖片緩存'), message: t('將清除已緩存的封面/圖片(離線下載的漫畫不受影響)'), ok: t('清除'))) {
+      return;
+    }
+    try {
+      await rust.autoClean(expire: 0);
+      await rust.clearApiCache();
+      PaintingBinding.instance.imageCache.clear();
+      if (mounted) showToast(context, t('圖片緩存已清除'));
+    } catch (e) {
+      if (mounted) showToast(context, '$e');
+    }
+  }
+
+  Future<void> _checkUpdate() async {
+    if (_checking) return;
+    setState(() => _checking = true);
+    try {
+      await autoCheckNewVersion();
+      if (!mounted) return;
+      final latest = latestVersion();
+      if (latest == null) {
+        showToast(context, t('已是最新版本 v{v}', {'v': currentVersion().replaceFirst('v', '')}));
+      } else {
+        final ok = await confirmSheet(
+          context,
+          '${t('有新版本')} $latest',
+          message: latestVersionInfo(),
+          ok: t('前往下載'),
+        );
+        if (ok) openRelease();
+      }
+    } catch (_) {
+      if (mounted) showToast(context, t('檢查失敗,請檢查網絡後重試'));
+    } finally {
+      if (mounted) setState(() => _checking = false);
+    }
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final c = context.c;
+    final links = currentRecommendLinks();
+    return ListView(
+      padding: EdgeInsets.fromLTRB(14, 4, 14, widget.bottomInset + 12),
+      children: [
+        if (links.isNotEmpty) ...[
+          GroupLabel(t('推薦')),
+          CardGroup(children: [
+            for (final e in links.entries)
+              RowCard(
+                icon: Ionicons.paper_plane_outline,
+                color: const Color(0xFF229ED9),
+                label: e.key,
+                onTap: () => openUrl(e.value),
+              ),
+          ]),
+          const SizedBox(height: 12),
+        ],
+        _profile(),
+        GroupLabel(t('外觀')),
+        Segmented<Appearance>(
+          value: currentAppearance,
+          onChanged: setAppearance,
+          items: [
+            (Appearance.system, t('跟隨系統'), Ionicons.phone_portrait_outline),
+            (Appearance.light, t('亮色模式'), Ionicons.sunny_outline),
+            (Appearance.dark, t('暗色模式'), Ionicons.moon_outline),
+          ],
+        ),
+        GroupLabel(t('列表模式')),
+        Segmented<ListMode>(
+          value: currentListMode,
+          onChanged: setListMode,
+          items: [
+            (ListMode.scroll, t('無限捲動'), Ionicons.arrow_down_outline),
+            (ListMode.paged, t('分頁'), Ionicons.document_text_outline),
+          ],
+        ),
+        Padding(
+          padding: const EdgeInsets.fromLTRB(4, 8, 4, 0),
+          child: Text(
+            t('分頁模式下,分類、排行榜、書架、搜索改為按頁瀏覽,可直接跳到指定頁,並記住每個列表上次看到的頁數。'),
+            style: TextStyle(fontSize: 11.5, height: 1.5, color: c.mute),
+          ),
+        ),
+        GroupLabel(t('系統設定')),
+        CardGroup(children: [
+          RowCard(
+            icon: Ionicons.language_outline,
+            color: const Color(0xFF2F7DF6),
+            label: t('語言'),
+            value: currentLangLabel,
+            onTap: () async {
+              final v = await showChoiceSheet<String>(
+                context,
+                title: t('語言'),
+                selected: currentLang,
+                items: [for (final l in marieLanguages) (l.$1, l.$2)],
+              );
+              if (v != null) await setLang(v);
+            },
+          ),
+          RowCard(
+            icon: Ionicons.eye_off_outline,
+            color: const Color(0xFF8B5CF6),
+            label: t('內容屏蔽(過濾投稿者/標籤)'),
+            onTap: () => requireLogin(context, () => push(context, const BlockPage())),
+          ),
+          RowCard(
+            icon: Ionicons.book_outline,
+            color: const Color(0xFF2F7DF6),
+            label: t('閱讀器設置'),
+            onTap: () => push(context, const ReaderSettingsPage()),
+          ),
+          RowCard(
+            icon: Ionicons.cloud_download_outline,
+            color: const Color(0xFF10B981),
+            label: t('離線下載設定'),
+            onTap: () => push(context, const DownloadSettingsPage()),
+          ),
+          RowCard(
+            icon: Ionicons.trash_outline,
+            color: const Color(0xFFF59E0B),
+            label: t('清除圖片緩存'),
+            onTap: _clearCache,
+          ),
+          RowCard(
+            icon: Ionicons.swap_horizontal_outline,
+            color: const Color(0xFF0EA5E9),
+            label: t('線路檢測與切換'),
+            onTap: () => push(context, const LineCheckPage()),
+          ),
+        ]),
+        const SizedBox(height: 12),
+        CardGroup(children: [
+          RowCard(
+            icon: Ionicons.information_circle_outline,
+            color: const Color(0xFF6B7280),
+            label: t('當前版本'),
+            value: currentVersion(),
+            chevron: false,
+          ),
+          RowCard(
+            icon: Ionicons.refresh_outline,
+            color: const Color(0xFF0EA5E9),
+            label: t('檢查更新'),
+            value: _checking ? t('檢查中…') : (latestVersion() ?? ''),
+            dot: updateBadgeVisible(),
+            onTap: _checkUpdate,
+          ),
+        ]),
+      ],
+    );
+  }
+}

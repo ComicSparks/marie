@@ -1,0 +1,2570 @@
+import 'dart:async';
+import 'dart:io';
+
+import 'package:another_xlider/another_xlider.dart';
+import 'package:another_xlider/models/slider_step.dart';
+import 'package:another_xlider/models/tooltip/tooltip.dart';
+import 'package:another_xlider/models/trackbar.dart';
+import 'package:event/event.dart';
+import 'package:flutter/material.dart';
+import 'package:flutter/services.dart';
+import 'package:marie/src/rust/api/types.dart';
+import 'package:marie/basic/methods.dart';
+import 'package:marie/configs/image_upscale.dart';
+import 'package:marie/configs/reader_controller_type.dart';
+import 'package:marie/configs/reader_direction.dart';
+import 'package:marie/configs/reader_scroll_by_screen_percentage.dart';
+import 'package:marie/configs/reader_slider_position.dart';
+import 'package:marie/configs/reader_two_page_direction.dart';
+import 'package:marie/configs/reader_type.dart';
+import 'package:marie/configs/reader_side_inset.dart';
+import 'package:marie/configs/reader_wheel.dart';
+import 'package:marie/configs/reader_zoom_scale.dart';
+import 'package:marie/configs/two_page_direction.dart';
+import 'package:marie/configs/full_screen_page_number.dart';
+import 'package:marie/configs/drag_region_lock.dart';
+import 'package:marie/configs/gesture_speed.dart';
+import 'package:marie/configs/no_reader_anime.dart';
+import 'package:marie/configs/volume_controller.dart';
+import 'package:marie/screens/components/content_error.dart';
+import 'package:marie/screens/components/content_loading.dart';
+import 'package:modal_bottom_sheet/modal_bottom_sheet.dart' as mbs;
+import 'package:photo_view/photo_view.dart';
+import 'package:photo_view/photo_view_gallery.dart';
+import 'package:zoomable_positioned_list/zoomable_positioned_list.dart' as zoomable;
+
+import 'package:ionicons/ionicons.dart';
+import 'package:marie/i18n/i18n.dart';
+import 'package:marie/pages/comments_page.dart';
+import 'package:marie/theme/colors.dart';
+import 'package:marie/widgets/controls.dart';
+import 'package:marie/screens/components/images.dart';
+import 'package:marie/screens/components/reader_wheel.dart';
+import 'package:marie/configs/webtoon_scroll_mode.dart';
+
+class ComicReaderScreen extends StatefulWidget {
+  final ComicSimple comic;
+  final int initRank;
+  final bool fullScreenOnInit;
+  final Future<ComicPagesResult> Function() loadResult;
+  final List<ComicSimple> chapters;
+  final int chapterIndex;
+  final ComicSimple? series;
+  final int commentCount;
+
+  const ComicReaderScreen({
+    Key? key,
+    required this.comic,
+    required this.loadResult,
+    this.initRank = 0,
+    this.fullScreenOnInit = false,
+    this.chapters = const [],
+    this.chapterIndex = 0,
+    this.series,
+    this.commentCount = 0,
+  }) : super(key: key);
+
+  @override
+  State<StatefulWidget> createState() => _ComicReaderScreenState();
+}
+
+class _ComicReaderScreenState extends State<ComicReaderScreen> {
+  late ReaderType _readerType;
+  late ReaderDirection _readerDirection;
+  late Future<ComicPagesResult> _resultFuture;
+
+  bool get _hasNextChapter =>
+      widget.chapterIndex >= 0 &&
+      widget.chapterIndex + 1 < widget.chapters.length;
+
+  void _openChapter(int index, bool fullScreen) {
+    final chapter = widget.chapters[index];
+    Navigator.of(context).pushReplacement(
+      MaterialPageRoute(builder: (BuildContext context) {
+        return ComicReaderScreen(
+          comic: chapter,
+          chapters: widget.chapters,
+          chapterIndex: index,
+          series: widget.series,
+          fullScreenOnInit: fullScreen,
+          commentCount: widget.commentCount,
+          loadResult: () => methods.comicPages(chapter.id),
+        );
+      }),
+    );
+  }
+
+  void _load() {
+    setState(() {
+      _readerType = currentReaderType;
+      _readerDirection = currentReaderDirection;
+      _resultFuture = widget.loadResult();
+    });
+  }
+
+  @override
+  void initState() {
+    final series = widget.series;
+    if (series != null) {
+      methods.saveViewInfo(series);
+      methods.saveChapterProgress(widget.comic.id, widget.initRank);
+    } else {
+      methods.updateViewLog(widget.comic.id, widget.initRank);
+    }
+    _load();
+    super.initState();
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    return FutureBuilder(
+      future: _resultFuture,
+      builder:
+          (BuildContext context, AsyncSnapshot<ComicPagesResult> snapshot) {
+        if (snapshot.hasError) {
+          return Scaffold(
+            backgroundColor: context.c.bg,
+            appBar: PreferredSize(
+              preferredSize: const Size.fromHeight(52),
+              child: SafeArea(bottom: false, child: SubPageBar(title: widget.comic.title)),
+            ),
+            body: ContentError(
+              onRefresh: () async {
+                setState(() {
+                  _resultFuture = widget.loadResult();
+                });
+              },
+              error: snapshot.error,
+              stackTrace: snapshot.stackTrace,
+            ),
+          );
+        }
+        if (snapshot.connectionState != ConnectionState.done) {
+          return Scaffold(
+            backgroundColor: context.c.bg,
+            appBar: PreferredSize(
+              preferredSize: const Size.fromHeight(52),
+              child: SafeArea(bottom: false, child: SubPageBar(title: widget.comic.title)),
+            ),
+            body: const ContentLoading(),
+          );
+        }
+        final screen = Scaffold(
+          backgroundColor: context.c.bg,
+          body: _ComicReader(
+            comic: widget.comic,
+            pagesResult: snapshot.requireData,
+            startIndex: widget.initRank,
+            reload: (int index, bool fullScreen) async {
+              Navigator.of(context).pushReplacement(
+                MaterialPageRoute(builder: (BuildContext context) {
+                  return ComicReaderScreen(
+                    loadResult: widget.loadResult,
+                    comic: widget.comic,
+                    chapters: widget.chapters,
+                    chapterIndex: widget.chapterIndex,
+                    series: widget.series,
+                    initRank: index,
+                    fullScreenOnInit: fullScreen,
+                    commentCount: widget.commentCount,
+                  );
+                }),
+              );
+            },
+            onNextChapter: _hasNextChapter
+                ? (fullScreen) => _openChapter(widget.chapterIndex + 1, fullScreen)
+                : null,
+            recordChapterProgress: widget.series != null,
+            chapters: widget.chapters,
+            chapterIndex: widget.chapterIndex,
+            onOpenChapter: _openChapter,
+            commentCount: widget.commentCount,
+            readerType: _readerType,
+            readerDirection: _readerDirection,
+            fullScreenOnInit: widget.fullScreenOnInit,
+          ),
+        );
+        return readerKeyboardHolder(screen);
+      },
+    );
+  }
+}
+
+////////////////////////////////
+
+// 仅支持安卓
+// 监听后会拦截安卓手机音量键
+// 仅最后一次监听生效
+// event可能为DOWN/UP
+
+var _volumeListenCount = 0;
+
+void _onVolumeEvent(dynamic args) {
+  _readerControllerEvent.broadcast(_ReaderControllerEventArgs("$args"));
+}
+
+EventChannel volumeButtonChannel = const EventChannel("volume_button");
+StreamSubscription? volumeS;
+
+void addVolumeListen() {
+  _volumeListenCount++;
+  if (_volumeListenCount == 1) {
+    volumeS =
+        volumeButtonChannel.receiveBroadcastStream().listen(_onVolumeEvent);
+  }
+}
+
+void delVolumeListen() {
+  _volumeListenCount--;
+  if (_volumeListenCount == 0) {
+    volumeS?.cancel();
+  }
+}
+
+Widget readerKeyboardHolder(Widget widget) {
+  if (Platform.isWindows || Platform.isMacOS || Platform.isLinux) {
+    widget = RawKeyboardListener(
+      focusNode: FocusNode(),
+      child: widget,
+      autofocus: true,
+      onKey: (event) {
+        if (event is RawKeyDownEvent) {
+          if (event.isKeyPressed(LogicalKeyboardKey.arrowUp)) {
+            _readerControllerEvent.broadcast(_ReaderControllerEventArgs("UP"));
+          }
+          if (event.isKeyPressed(LogicalKeyboardKey.arrowDown)) {
+            _readerControllerEvent
+                .broadcast(_ReaderControllerEventArgs("DOWN"));
+          }
+        }
+      },
+    );
+  }
+  return widget;
+}
+
+////////////////////////////////
+
+bool noAnimation() => noReaderAnime;
+
+Event<_ReaderControllerEventArgs> _readerControllerEvent =
+    Event<_ReaderControllerEventArgs>();
+
+class _ReaderControllerEventArgs extends EventArgs {
+  final String key;
+
+  _ReaderControllerEventArgs(this.key);
+}
+
+class _ComicReader extends StatefulWidget {
+  final ComicSimple comic;
+  final ComicPagesResult pagesResult;
+  final FutureOr Function(int, bool) reload;
+  final void Function(bool fullScreen)? onNextChapter;
+  final bool recordChapterProgress;
+  final int startIndex;
+  final ReaderType readerType;
+  final ReaderDirection readerDirection;
+  final bool fullScreenOnInit;
+  final List<ComicSimple> chapters;
+  final int chapterIndex;
+  final void Function(int index, bool fullScreen)? onOpenChapter;
+  final int commentCount;
+
+  const _ComicReader({
+    required this.comic,
+    required this.pagesResult,
+    required this.reload,
+    required this.startIndex,
+    required this.readerType,
+    required this.readerDirection,
+    required this.fullScreenOnInit,
+    this.onNextChapter,
+    this.recordChapterProgress = false,
+    this.chapters = const [],
+    this.chapterIndex = 0,
+    this.onOpenChapter,
+    this.commentCount = 0,
+    Key? key,
+  }) : super(key: key);
+
+  @override
+  // ignore: no_logic_in_create_state
+  State<StatefulWidget> createState() {
+    switch (readerType) {
+      case ReaderType.webtoon:
+        return _ComicReaderWebToonState();
+      case ReaderType.gallery:
+        return _ComicReaderGalleryState();
+      case ReaderType.webToonFreeZoom:
+        return _ListViewReaderState();
+      case ReaderType.twoPageGallery:
+        return _ComicReaderTwoPageGalleryState();
+    }
+  }
+}
+
+abstract class _ComicReaderState extends State<_ComicReader> {
+  Widget _buildViewer();
+
+  _needJumpTo(int pageIndex, bool animation);
+
+  void _needScrollForward() {
+    if (_current < widget.pagesResult.pages.length - 1) {
+      _needJumpTo(_current + 1, !noAnimation());
+    }
+  }
+
+  void _needScrollBackward() {
+    if (_current > 0) {
+      _needJumpTo(_current - 1, !noAnimation());
+    }
+  }
+
+  late final bool _listVolume = volumeController;
+  late bool _fullScreen;
+  late int _current;
+  late int _slider;
+
+  Future _onFullScreenChange(bool fullScreen) async {
+    setState(() {
+      SystemChrome.setEnabledSystemUIMode(
+          SystemUiMode.manual, overlays: fullScreen ? [] : SystemUiOverlay.values);
+      _fullScreen = fullScreen;
+    });
+  }
+
+  void _onCurrentChange(int index) {
+    if (index != _current) {
+      setState(() {
+        _current = index;
+        _slider = index;
+        var _ = widget.recordChapterProgress
+            ? methods.saveChapterProgress(widget.comic.id, index)
+            : methods.updateViewLog(
+                widget.comic.id,
+                index,
+              ); // 在后台线程入库
+      });
+    }
+  }
+
+  @override
+  void initState() {
+    _fullScreen = widget.fullScreenOnInit;
+    if (_fullScreen) {
+      if (Platform.isAndroid || Platform.isIOS) {
+        SystemChrome.setEnabledSystemUIMode(SystemUiMode.manual, overlays: []);
+      }
+    }
+    _current = widget.startIndex;
+    _slider = widget.startIndex;
+    _readerControllerEvent.subscribe(_onPageControl);
+    if (_listVolume) {
+      addVolumeListen();
+    }
+    readerSideInsetListenable.addListener(_onSideInsetChanged);
+    super.initState();
+  }
+
+  void _onSideInsetChanged() {
+    if (mounted) setState(() {});
+  }
+
+  @override
+  void dispose() {
+    readerSideInsetListenable.removeListener(_onSideInsetChanged);
+    _readerControllerEvent.unsubscribe(_onPageControl);
+    if (_listVolume) {
+      delVolumeListen();
+    }
+    if (Platform.isAndroid || Platform.isIOS) {
+      SystemChrome.setEnabledSystemUIMode(
+        SystemUiMode.manual,
+        overlays: SystemUiOverlay.values,
+      );
+    }
+    super.dispose();
+  }
+
+  void _onPageControl(_ReaderControllerEventArgs? args) {
+    if (args != null) {
+      var event = args.key;
+      final isWebToonReader =
+          currentReaderType == ReaderType.webtoon ||
+              currentReaderType == ReaderType.webToonFreeZoom;
+      final step = currentReaderType == ReaderType.twoPageGallery ? 2 : 1;
+      switch (event) {
+        case "UP":
+          if (isWebToonReader &&
+              currentWebToonScrollMode == WebToonScrollMode.screen) {
+            _needScrollBackward();
+            break;
+          }
+          if (_current > 0) {
+            var target = _current - step;
+            if (target < 0) target = 0;
+            _needJumpTo(target, !noAnimation());
+          }
+          break;
+        case "DOWN":
+          if (isWebToonReader &&
+              currentWebToonScrollMode == WebToonScrollMode.screen) {
+            _needScrollForward();
+            break;
+          }
+          if (_current < widget.pagesResult.pages.length - 1) {
+            var target = _current + step;
+            final max = widget.pagesResult.pages.length - 1;
+            if (target > max) target = max;
+            _needJumpTo(target, !noAnimation());
+          }
+          break;
+      }
+    }
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    noteUpscaleView(context);
+    return Stack(
+      children: [
+        _buildControllerBody(),
+        IgnorePointer(child: _buildFullScreenPageFloating()),
+      ],
+    );
+  }
+
+  Widget _buildControllerBody() {
+    switch (currentReaderControllerType) {
+      // 按钮
+      case ReaderControllerType.controller:
+        return Stack(
+          children: [
+            _buildViewer(),
+            _buildBar(_buildFullScreenControllerStackItem()),
+          ],
+        );
+      case ReaderControllerType.touchOnce:
+        return Stack(
+          children: [
+            _buildTouchOnceControllerAction(_buildViewer()),
+            _buildBar(Container()),
+          ],
+        );
+      case ReaderControllerType.touchDouble:
+        return Stack(
+          children: [
+            _buildTouchDoubleControllerAction(_buildViewer()),
+            _buildBar(Container()),
+          ],
+        );
+      case ReaderControllerType.touchDoubleOnceNext:
+        return Stack(
+          children: [
+            _buildTouchDoubleOnceNextControllerAction(_buildViewer()),
+            _buildBar(Container()),
+          ],
+        );
+      case ReaderControllerType.threeArea:
+        return Stack(
+          children: [
+             _buildViewer(),
+            _buildBar(_buildThreeAreaControllerAction()),
+          ],
+        );
+    }
+  }
+
+  Widget _buildFullScreenPageFloating() {
+    if (!_fullScreen || !fullScreenShowPageNumber) {
+      return Container();
+    }
+
+    Alignment alignment;
+    EdgeInsets margin;
+    switch (fullScreenPageNumberPosition) {
+      case FullScreenPageNumberPosition.topLeft:
+        alignment = Alignment.topLeft;
+        margin = const EdgeInsets.only(top: 14, left: 10);
+        break;
+      case FullScreenPageNumberPosition.bottomLeft:
+        alignment = Alignment.bottomLeft;
+        margin = const EdgeInsets.only(bottom: 14, left: 10);
+        break;
+      case FullScreenPageNumberPosition.topRight:
+        alignment = Alignment.topRight;
+        margin = const EdgeInsets.only(top: 14, right: 10);
+        break;
+      case FullScreenPageNumberPosition.bottomRight:
+        alignment = Alignment.bottomRight;
+        margin = const EdgeInsets.only(bottom: 14, right: 10);
+        break;
+    }
+
+    return SafeArea(
+      child: Align(
+        alignment: alignment,
+        child: Container(
+          margin: margin,
+          padding: const EdgeInsets.only(left: 6, right: 6, top: 2, bottom: 2),
+          decoration: BoxDecoration(
+            color: const Color(0x66000000),
+            borderRadius: BorderRadius.circular(8),
+          ),
+          child: Text(
+            "${_current + 1} / ${widget.pagesResult.pages.length}",
+            style: const TextStyle(
+              color: Colors.white,
+              fontSize: 10,
+              height: 1.1,
+            ),
+          ),
+        ),
+      ),
+    );
+  }
+
+  Widget _buildFullScreenControllerStackItem() {
+    if (currentReaderSliderPosition == ReaderSliderPosition.bottom &&
+        !_fullScreen) {
+      return Container();
+    }
+    if (currentReaderSliderPosition == ReaderSliderPosition.right) {
+      return SafeArea(child: Align(
+        alignment: Alignment.bottomRight,
+        child: Material(
+          color: Colors.transparent,
+          child: Container(
+            padding:
+            const EdgeInsets.only(left: 10, right: 10, top: 4, bottom: 4),
+            margin: const EdgeInsets.only(bottom: 10),
+            decoration: const BoxDecoration(
+              borderRadius: BorderRadius.only(
+                topLeft: Radius.circular(10),
+                bottomLeft: Radius.circular(10),
+              ),
+              color: Color(0x88000000),
+            ),
+            child: GestureDetector(
+              onTap: () {
+                _onFullScreenChange(!_fullScreen);
+              },
+              child: Icon(
+                _fullScreen ? Icons.fullscreen_exit : Icons.fullscreen_outlined,
+                size: 30,
+                color: Colors.white,
+              ),
+            ),
+          ),
+        ),
+      ));
+    }
+    return SafeArea(child: Align(
+      alignment: Alignment.bottomLeft,
+      child: Material(
+        color: Colors.transparent,
+        child: Container(
+          padding:
+          const EdgeInsets.only(left: 10, right: 10, top: 4, bottom: 4),
+          margin: const EdgeInsets.only(bottom: 10),
+          decoration: const BoxDecoration(
+            borderRadius: BorderRadius.only(
+              topRight: Radius.circular(10),
+              bottomRight: Radius.circular(10),
+            ),
+            color: Color(0x88000000),
+          ),
+          child: GestureDetector(
+            onTap: () {
+              _onFullScreenChange(!_fullScreen);
+            },
+            child: Icon(
+              _fullScreen ? Icons.fullscreen_exit : Icons.fullscreen_outlined,
+              size: 30,
+              color: Colors.white,
+            ),
+          ),
+        ),
+      ),
+    ));
+  }
+
+  Widget _buildTouchOnceControllerAction(Widget child) {
+    return GestureDetector(
+      behavior: HitTestBehavior.translucent,
+      onTap: () {
+        _onFullScreenChange(!_fullScreen);
+      },
+      child: child,
+    );
+  }
+
+  Widget _buildTouchDoubleControllerAction(Widget child) {
+    return GestureDetector(
+      behavior: HitTestBehavior.translucent,
+      onDoubleTap: () {
+        _onFullScreenChange(!_fullScreen);
+      },
+      child: child,
+    );
+  }
+
+  Widget _buildTouchDoubleOnceNextControllerAction(Widget child) {
+    return GestureDetector(
+      behavior: HitTestBehavior.translucent,
+      onTap: () {
+        _readerControllerEvent.broadcast(_ReaderControllerEventArgs("DOWN"));
+      },
+      onDoubleTap: () {
+        _onFullScreenChange(!_fullScreen);
+      },
+      child: child,
+    );
+  }
+
+  Widget _buildThreeAreaControllerAction() {
+    return LayoutBuilder(
+      builder: (BuildContext context, BoxConstraints constraints) {
+        var up = Expanded(
+          child: GestureDetector(
+            behavior: HitTestBehavior.translucent,
+            onTap: () {
+              _readerControllerEvent
+                  .broadcast(_ReaderControllerEventArgs("UP"));
+            },
+            child: Container(),
+          ),
+        );
+        var down = Expanded(
+          child: GestureDetector(
+            behavior: HitTestBehavior.translucent,
+            onTap: () {
+              _readerControllerEvent
+                  .broadcast(_ReaderControllerEventArgs("DOWN"));
+            },
+            child: Container(),
+          ),
+        );
+        var fullScreen = Expanded(
+          child: GestureDetector(
+            behavior: HitTestBehavior.translucent,
+            onTap: () => _onFullScreenChange(!_fullScreen),
+            child: Container(),
+          ),
+        );
+        late Widget child;
+        switch (currentReaderDirection) {
+          case ReaderDirection.topToBottom:
+            child = Column(children: [
+              up,
+              fullScreen,
+              down,
+            ]);
+            break;
+          case ReaderDirection.leftToRight:
+            child = Row(children: [
+              up,
+              fullScreen,
+              down,
+            ]);
+            break;
+          case ReaderDirection.rightToLeft:
+            child = Row(children: [
+              down,
+              fullScreen,
+              up,
+            ]);
+            break;
+        }
+        return SizedBox(
+          width: constraints.maxWidth,
+          height: constraints.maxHeight,
+          child: child,
+        );
+      },
+    );
+  }
+
+  Widget _buildBar(Widget child) {
+    switch (currentReaderSliderPosition) {
+      case ReaderSliderPosition.bottom:
+        return Column(
+          children: [
+            _buildAppBar(),
+            Expanded(child: child),
+            if (!_fullScreen) _buildBottomChrome(),
+          ],
+        );
+      case ReaderSliderPosition.right:
+        return Column(
+          children: [
+            _buildAppBar(),
+            Expanded(
+              child: Stack(
+                children: [
+                  child,
+                  _buildSliderRight(),
+                ],
+              ),
+            ),
+          ],
+        );
+      case ReaderSliderPosition.left:
+        return Column(
+          children: [
+            _buildAppBar(),
+            Expanded(
+              child: Stack(
+                children: [
+                  child,
+                  _buildSliderLeft(),
+                ],
+              ),
+            ),
+          ],
+        );
+    }
+  }
+
+  String get _modeLabel {
+    switch (widget.readerType) {
+      case ReaderType.gallery:
+        return t('單頁');
+      case ReaderType.twoPageGallery:
+        return t('雙頁');
+      default:
+        return t('下拉');
+    }
+  }
+
+  Widget _buildAppBar() {
+    if (_fullScreen) return const SizedBox.shrink();
+    final c = context.c;
+    return Container(
+      padding: EdgeInsets.only(
+        top: MediaQuery.paddingOf(context).top + 6,
+        bottom: 12,
+        left: 12,
+        right: 12,
+      ),
+      decoration: BoxDecoration(
+        color: c.bg,
+        border: Border(bottom: BorderSide(color: c.hairline, width: 0.5)),
+      ),
+      child: Row(
+        children: [
+          _ReaderPill(
+            icon: Ionicons.chevron_back,
+            label: t('返回'),
+            onTap: () => Navigator.of(context).maybePop(),
+          ),
+          const SizedBox(width: 10),
+          Expanded(
+            child: Text(
+              widget.comic.title,
+              maxLines: 1,
+              overflow: TextOverflow.ellipsis,
+              style: TextStyle(fontSize: 13, fontWeight: FontWeight.w600, color: c.text),
+            ),
+          ),
+          const SizedBox(width: 10),
+          _ReaderPill(label: _modeLabel, active: true, onTap: _onMoreSetting),
+        ],
+      ),
+    );
+  }
+
+  void _openComments() {
+    Navigator.of(context).push(MaterialPageRoute(
+      builder: (_) => CommentsPage(aid: widget.comic.id, title: widget.comic.title),
+    ));
+  }
+
+  void _openChapterSheet() {
+    final chapters = widget.chapters;
+    showModalBottomSheet(
+      context: context,
+      isScrollControlled: true,
+      barrierColor: const Color.fromRGBO(0, 0, 0, 0.45),
+      builder: (ctx) {
+        final c = ctx.c;
+        return SafeArea(
+          child: ConstrainedBox(
+            constraints: BoxConstraints(maxHeight: MediaQuery.sizeOf(ctx).height * .7),
+            child: Column(
+              mainAxisSize: MainAxisSize.min,
+              children: [
+                Padding(
+                  padding: const EdgeInsets.fromLTRB(20, 18, 20, 10),
+                  child: Row(children: [
+                    Text(t('章節目錄'), style: TextStyle(fontSize: 15, fontWeight: FontWeight.w700, color: c.text)),
+                    const SizedBox(width: 6),
+                    Text('(${chapters.length})', style: TextStyle(fontSize: 12, color: c.sub)),
+                  ]),
+                ),
+                Flexible(
+                  child: GridView.builder(
+                    shrinkWrap: true,
+                    padding: const EdgeInsets.fromLTRB(16, 0, 16, 16),
+                    gridDelegate: const SliverGridDelegateWithFixedCrossAxisCount(
+                      crossAxisCount: 3,
+                      mainAxisSpacing: 8,
+                      crossAxisSpacing: 8,
+                      mainAxisExtent: 38,
+                    ),
+                    itemCount: chapters.length,
+                    itemBuilder: (_, i) {
+                      final active = i == widget.chapterIndex;
+                      return GestureDetector(
+                        onTap: () {
+                          Navigator.of(ctx).pop();
+                          if (!active) widget.onOpenChapter?.call(i, _fullScreen);
+                        },
+                        child: Container(
+                          alignment: Alignment.center,
+                          padding: const EdgeInsets.symmetric(horizontal: 8),
+                          decoration: BoxDecoration(
+                            color: active ? c.softBlue : c.card2,
+                            borderRadius: BorderRadius.circular(10),
+                          ),
+                          child: Text(
+                            chapters[i].title.isNotEmpty ? chapters[i].title : t('第{n}話', {'n': i + 1}),
+                            maxLines: 1,
+                            overflow: TextOverflow.ellipsis,
+                            style: TextStyle(fontSize: 12.5, color: active ? c.blue : c.text),
+                          ),
+                        ),
+                      );
+                    },
+                  ),
+                ),
+              ],
+            ),
+          ),
+        );
+      },
+    );
+  }
+
+  Widget _buildBottomChrome() {
+    final c = context.c;
+    final total = widget.pagesResult.pages.length;
+    final hasChapters = widget.chapters.length > 1 && widget.onOpenChapter != null;
+    return Container(
+      color: c.bg,
+      child: SafeArea(
+        top: false,
+        child: Padding(
+          padding: const EdgeInsets.only(top: 8, bottom: 10, left: 14, right: 14),
+          child: Column(
+            mainAxisSize: MainAxisSize.min,
+            children: [
+              if (widget.readerType != ReaderType.webToonFreeZoom && total > 1)
+                Container(
+                  width: 230,
+                  height: 34,
+                  margin: const EdgeInsets.only(bottom: 8),
+                  padding: const EdgeInsets.symmetric(horizontal: 12),
+                  decoration: BoxDecoration(
+                    color: c.dark ? c.card2 : Colors.white,
+                    borderRadius: BorderRadius.circular(999),
+                    border: Border.all(color: c.dark ? c.progressTrack : c.hairline),
+                    boxShadow: const [
+                      BoxShadow(color: Color(0x2E000000), blurRadius: 6, offset: Offset(0, 2)),
+                    ],
+                  ),
+                  child: Row(
+                    children: [
+                      Text(t('頁碼'), style: TextStyle(fontSize: 11, fontWeight: FontWeight.w700, color: c.sub)),
+                      const SizedBox(width: 8),
+                      Expanded(
+                        child: _PageTrack(
+                          value: _slider,
+                          max: total - 1,
+                          onChanged: (v) => setState(() => _slider = v),
+                          onEnd: (v) {
+                            _slider = v;
+                            if (_slider != _current) _needJumpTo(_slider, false);
+                          },
+                        ),
+                      ),
+                      ConstrainedBox(
+                        constraints: const BoxConstraints(minWidth: 48),
+                        child: Text(
+                          '${_slider + 1}/$total',
+                          textAlign: TextAlign.right,
+                          style: TextStyle(fontSize: 11, fontWeight: FontWeight.w700, color: c.blue),
+                        ),
+                      ),
+                    ],
+                  ),
+                ),
+              Container(
+                padding: const EdgeInsets.all(5),
+                decoration: BoxDecoration(
+                  color: c.card,
+                  borderRadius: BorderRadius.circular(24),
+                  border: Border.all(color: c.hairline, width: 0.5),
+                ),
+                child: Row(
+                  mainAxisSize: MainAxisSize.min,
+                  children: [
+                    if (hasChapters)
+                      _DockBtn(icon: Ionicons.list_outline, label: t('目錄'), onTap: _openChapterSheet),
+                    _DockBtn(
+                      icon: Ionicons.chatbubble_ellipses_outline,
+                      label: widget.commentCount > 0 ? t('評論 {n}', {'n': widget.commentCount}) : t('評論'),
+                      onTap: _openComments,
+                    ),
+                    _DockBtn(
+                      icon: Ionicons.expand_outline,
+                      label: t('全屏'),
+                      onTap: () => _onFullScreenChange(true),
+                    ),
+                    _DockBtn(icon: Ionicons.options_outline, label: t('設定'), onTap: _onMoreSetting),
+                    _DockBtn(
+                      icon: widget.onNextChapter != null
+                          ? Ionicons.play_skip_forward_outline
+                          : Ionicons.exit_outline,
+                      label: widget.onNextChapter != null ? t('下一章') : t('結束'),
+                      onTap: _onNextOrClose,
+                    ),
+                  ],
+                ),
+              ),
+              if (hasChapters)
+                Padding(
+                  padding: const EdgeInsets.only(top: 6),
+                  child: Text(
+                    t('{n}/{m} 章', {'n': widget.chapterIndex + 1, 'm': widget.chapters.length}),
+                    style: TextStyle(fontSize: 10, fontWeight: FontWeight.w700, color: c.sub),
+                  ),
+                ),
+            ],
+          ),
+        ),
+      ),
+    );
+  }
+
+  Widget _buildSliderLeft() => _fullScreen
+      ? Container()
+      : Align(
+          alignment: Alignment.centerLeft,
+          child: Material(
+            color: Colors.transparent,
+            child: Container(
+              width: 35,
+              height: 300,
+              decoration: BoxDecoration(
+                color: context.c.readerPanel,
+                borderRadius: BorderRadius.only(
+                  topRight: Radius.circular(10),
+                  bottomRight: Radius.circular(10),
+                ),
+              ),
+              padding:
+                  const EdgeInsets.only(top: 10, bottom: 10, left: 6, right: 5),
+              child: Center(
+                child: _buildSliderWidget(Axis.vertical),
+              ),
+            ),
+          ),
+        );
+
+  Widget _buildSliderRight() => _fullScreen
+      ? Container()
+      : Align(
+          alignment: Alignment.centerRight,
+          child: Material(
+            color: Colors.transparent,
+            child: Container(
+              width: 35,
+              height: 300,
+              decoration: BoxDecoration(
+                color: context.c.readerPanel,
+                borderRadius: BorderRadius.only(
+                  topLeft: Radius.circular(10),
+                  bottomLeft: Radius.circular(10),
+                ),
+              ),
+              padding:
+                  const EdgeInsets.only(top: 10, bottom: 10, left: 5, right: 6),
+              child: Center(
+                child: _buildSliderWidget(Axis.vertical),
+              ),
+            ),
+          ),
+        );
+
+  Widget _buildSliderWidget(Axis axis) {
+    return FlutterSlider(
+      axis: axis,
+      values: [_slider.toDouble()],
+      min: 0,
+      max: (widget.pagesResult.pages.length - 1).toDouble(),
+      onDragging: (handlerIndex, lowerValue, upperValue) {
+        _slider = (lowerValue.toInt());
+      },
+      onDragCompleted: (handlerIndex, lowerValue, upperValue) {
+        _slider = (lowerValue.toInt());
+        if (_slider != _current) {
+          _needJumpTo(_slider, false);
+        }
+      },
+      trackBar: FlutterSliderTrackBar(
+        inactiveTrackBar: BoxDecoration(
+          borderRadius: BorderRadius.circular(20),
+          color: context.c.progressTrack,
+        ),
+        activeTrackBar: BoxDecoration(
+          borderRadius: BorderRadius.circular(4),
+          color: context.c.blue,
+        ),
+      ),
+      step: const FlutterSliderStep(
+        step: 1,
+        isPercentRange: false,
+      ),
+      tooltip: FlutterSliderTooltip(custom: (value) {
+        double a = value + 1;
+        return Container(
+          padding: const EdgeInsets.all(8),
+          decoration: ShapeDecoration(
+            color: Colors.black.withAlpha(0xCC),
+            shape: RoundedRectangleBorder(
+                borderRadius: BorderRadiusDirectional.circular(3)),
+          ),
+          child: Text(
+            '${a.toInt()}',
+            style: const TextStyle(
+              color: Colors.white,
+              fontSize: 18,
+            ),
+          ),
+        );
+      }),
+    );
+  }
+
+  //
+  _onMoreSetting() async {
+    final openedDirection = currentReaderDirection;
+    final openedType = currentReaderType;
+    await mbs.showMaterialModalBottomSheet(
+      context: context,
+      backgroundColor: context.c.card,
+      shape: const RoundedRectangleBorder(borderRadius: BorderRadius.vertical(top: Radius.circular(16))),
+      builder: (context) {
+        return SizedBox(
+          height: MediaQuery.of(context).size.height * .45,
+          child: _SettingPanel(),
+        );
+      },
+    );
+    if (!mounted) return;
+    if (openedDirection != currentReaderDirection ||
+        openedType != currentReaderType) {
+      widget.reload(_current, _fullScreen);
+      return;
+    }
+    setState(() {});
+  }
+
+  void _onCloseAction() {
+    Navigator.of(context).pop();
+  }
+
+  void _onNextOrClose() {
+    final next = widget.onNextChapter;
+    if (next != null) {
+      next(_fullScreen);
+    } else {
+      _onCloseAction();
+    }
+  }
+
+  String get _nextEpText => widget.onNextChapter != null ? '下一章' : '结束阅读';
+
+  //
+  double _appBarHeight() {
+    return Scaffold.of(context).appBarMaxHeight ?? 0;
+  }
+
+  double _bottomBarHeight() {
+    return 45;
+  }
+
+  bool _fullscreenController() {
+    switch (currentReaderControllerType) {
+      case ReaderControllerType.touchOnce:
+        return false;
+      case ReaderControllerType.controller:
+        return false;
+      case ReaderControllerType.touchDouble:
+        return false;
+      case ReaderControllerType.touchDoubleOnceNext:
+        return false;
+      case ReaderControllerType.threeArea:
+        return true;
+    }
+  }
+
+  double _wheelViewport() {
+    final size = MediaQuery.sizeOf(context);
+    if (widget.readerDirection == ReaderDirection.topToBottom) {
+      return size.height;
+    }
+    return size.width;
+  }
+
+  ReaderWheel _newListWheel({
+    required zoomable.ItemScrollController itemScrollController,
+    required zoomable.ScrollOffsetController scrollOffsetController,
+    required int lastIndex,
+  }) {
+    return ReaderWheel(
+      turnPage: (direction) {
+        if (!itemScrollController.isAttached) return Future.value();
+        final index = (_current + direction).clamp(0, lastIndex);
+        if (index == _current) return Future.value();
+        if (readerWheelNoAnimation()) {
+          itemScrollController.jumpTo(index: index);
+          return Future.value();
+        }
+        return itemScrollController.scrollTo(
+          index: index,
+          duration: const Duration(milliseconds: 400),
+        );
+      },
+      readOffset: () => scrollOffsetController.pixels,
+      jumpOffset: scrollOffsetController.jumpTo,
+      viewport: _wheelViewport,
+      limits: () {
+        if (!scrollOffsetController.hasClients) return null;
+        final min = scrollOffsetController.minScrollExtent;
+        if (min == null) return null;
+        return ReaderWheelRange(min, scrollOffsetController.maxScrollExtent);
+      },
+      pageMode: () => readerWheelMode == ReaderWheelMode.page,
+      eventsPerPage: () => readerWheelEventsPerPage,
+      stepFraction: () => readerWheelStepFraction,
+      noAnimation: readerWheelNoAnimation,
+    );
+  }
+
+  ReaderWheel _newPageWheel(Future<void> Function(int direction) turnPage) {
+    return ReaderWheel(
+      turnPage: turnPage,
+      readOffset: () => null,
+      jumpOffset: (_) {},
+      viewport: () => 0,
+      limits: () => null,
+      pageMode: () => true,
+      eventsPerPage: () => readerWheelEventsPerPage,
+      stepFraction: () => readerWheelStepFraction,
+      noAnimation: readerWheelNoAnimation,
+    );
+  }
+}
+
+class _SettingPanel extends StatefulWidget {
+  @override
+  State<StatefulWidget> createState() => _SettingPanelState();
+}
+
+class _SettingPanelState extends State<_SettingPanel> {
+  @override
+  Widget build(BuildContext context) {
+    final webtoonLike = currentReaderType == ReaderType.webtoon ||
+        currentReaderType == ReaderType.webToonFreeZoom;
+    final insetMax =
+        readerSideInsetMode == ReaderSideInsetMode.percent ? 30.0 : 160.0;
+    final insetDivisions =
+        readerSideInsetMode == ReaderSideInsetMode.percent ? 30 : 160;
+    return ListView(
+      padding: const EdgeInsets.all(15),
+      children: [
+        _chooseTile(
+          icon: Icons.crop_sharp,
+          title: "阅读方向",
+          value: readerDirectionName(currentReaderDirection, context),
+          onTap: () async {
+            await chooseReaderDirection(context);
+            setState(() {});
+          },
+        ),
+        _chooseTile(
+          icon: Icons.view_day_outlined,
+          title: "阅读模式",
+          value: readerTypeName(currentReaderType, context),
+          onTap: () async {
+            await chooseReaderType(context);
+            setState(() {});
+          },
+        ),
+        _chooseTile(
+          icon: Icons.control_camera_outlined,
+          title: "控制器",
+          value: currentReaderControllerTypeName(),
+          onTap: () async {
+            await chooseReaderControllerType(context);
+            setState(() {});
+          },
+        ),
+        ...imageUpscaleTiles(context, setState, reader: true),
+        _chooseTile(
+          icon: Icons.straighten_sharp,
+          title: "进度条位置",
+          value: currentReaderSliderPositionName,
+          onTap: () async {
+            await chooseReaderSliderPosition(context);
+            setState(() {});
+          },
+        ),
+        _switchTile(
+          icon: Icons.access_time_filled_outlined,
+          title: "阅读器无翻页动画",
+          value: noReaderAnime,
+          onChanged: (v) async {
+            await setNoReaderAnime(v);
+            setState(() {});
+          },
+        ),
+        if (currentReaderType == ReaderType.twoPageGallery) ...[
+          _chooseTile(
+            icon: Icons.chrome_reader_mode,
+            title: "双页方向",
+            value: twoPageDirectionName(currentTwoPageDirection),
+            onTap: () async {
+              await chooseTwoPageDirection(context);
+              setState(() {});
+            },
+          ),
+          _chooseTile(
+            icon: Icons.view_column_outlined,
+            title: "双页排列",
+            value: readerTwoPageDirectionName(currentReaderTwoPageDirection),
+            onTap: () async {
+              await chooseReaderTwoPageDirection(context);
+              setState(() {});
+            },
+          ),
+        ],
+        if (webtoonLike) ...[
+          Divider(color: context.c.hairline),
+          _chooseTile(
+            icon: Icons.swap_vert,
+            title: "WebToon 滚动方式",
+            value: webToonScrollModeName(currentWebToonScrollMode),
+            onTap: () async {
+              await chooseWebToonScrollMode(context);
+              setState(() {});
+            },
+          ),
+          _sliderTile(
+            icon: Icons.straighten,
+            title: "按距离翻页长度",
+            valueLabel: "$currentReaderScrollByScreenPercentage%屏幕",
+            min: 5,
+            max: 110,
+            divisions: 105,
+            value: currentReaderScrollByScreenPercentage.toDouble(),
+            onChanged: (value) async {
+              await setReaderScrollByScreenPercentage(value.toInt());
+              setState(() {});
+            },
+          ),
+          _chooseTile(
+            icon: Icons.mouse,
+            title: "滚轮翻页方式",
+            value: readerWheelModeName(),
+            onTap: () async {
+              await chooseReaderWheelMode(context);
+              setState(() {});
+            },
+          ),
+          _sliderTile(
+            icon: Icons.unfold_more,
+            title: "滚轮翻一页所需次数",
+            valueLabel: "$readerWheelEventsPerPage",
+            min: 1,
+            max: 4,
+            divisions: 3,
+            value: readerWheelEventsPerPage.toDouble(),
+            onChanged: (value) async {
+              await setReaderWheelEventsPerPage(value.round());
+              setState(() {});
+            },
+          ),
+          _sliderTile(
+            icon: Icons.swap_vert,
+            title: "滚轮每次滚动距离",
+            valueLabel: "$readerWheelStepPercent%",
+            min: 10,
+            max: 100,
+            divisions: 90,
+            value: readerWheelStepPercent.toDouble(),
+            onChanged: (value) async {
+              await setReaderWheelStepPercent(value.round());
+              setState(() {});
+            },
+          ),
+          _switchTile(
+            icon: Icons.animation,
+            title: "取消滚轮翻页动画",
+            value: readerWheelNoAnimation(),
+            onChanged: (value) async {
+              await setReaderWheelNoAnimation(value);
+              setState(() {});
+            },
+          ),
+          Divider(color: context.c.hairline),
+          _chooseTile(
+            icon: Icons.space_bar,
+            title: "两侧留白方式",
+            value: readerSideInsetModeName(),
+            onTap: () async {
+              await chooseReaderSideInsetMode(context);
+              setState(() {});
+            },
+          ),
+          _sliderTile(
+            icon: Icons.stay_current_portrait,
+            title: "竖屏留白",
+            valueLabel: readerSideInsetValueLabel(readerSideInsetPortrait),
+            min: 0,
+            max: insetMax,
+            divisions: insetDivisions,
+            value: readerSideInsetPortrait.clamp(0, insetMax).toDouble(),
+            onChanged: (value) async {
+              await setReaderSideInsetPortrait(value.roundToDouble());
+              setState(() {});
+            },
+          ),
+          _sliderTile(
+            icon: Icons.stay_current_landscape,
+            title: "横屏留白",
+            valueLabel: readerSideInsetValueLabel(readerSideInsetLandscape),
+            min: 0,
+            max: insetMax,
+            divisions: insetDivisions,
+            value: readerSideInsetLandscape.clamp(0, insetMax).toDouble(),
+            onChanged: (value) async {
+              await setReaderSideInsetLandscape(value.roundToDouble());
+              setState(() {});
+            },
+          ),
+          _sliderTile(
+            icon: Icons.zoom_out_map,
+            title: "缩小倍数",
+            valueLabel: "${readerZoomMinScale.toStringAsFixed(1)}x",
+            min: 0.1,
+            max: 1.0,
+            divisions: 9,
+            value: readerZoomMinScale.clamp(0.1, 1.0).toDouble(),
+            onChanged: (value) async {
+              final newValue = (value * 10).roundToDouble() / 10;
+              await setReaderZoomMinScale(newValue);
+              setState(() {});
+            },
+          ),
+          _sliderTile(
+            icon: Icons.zoom_in,
+            title: "放大倍数",
+            valueLabel: "${readerZoomMaxScale.toStringAsFixed(1)}x",
+            min: 1.0,
+            max: 30.0,
+            divisions: 29,
+            value: readerZoomMaxScale.clamp(1.0, 30.0).toDouble(),
+            onChanged: (value) async {
+              await setReaderZoomMaxScale(value.roundToDouble());
+              setState(() {});
+            },
+          ),
+          _sliderTile(
+            icon: Icons.touch_app,
+            title: "双击缩放倍数",
+            valueLabel: "${readerZoomDoubleTapScale.toStringAsFixed(1)}x",
+            min: 1.5,
+            max: 5.0,
+            divisions: 7,
+            value: readerZoomDoubleTapScale.clamp(1.5, 5.0).toDouble(),
+            onChanged: (value) async {
+              final newValue = (value * 2).roundToDouble() / 2;
+              await setReaderZoomDoubleTapScale(newValue);
+              setState(() {});
+            },
+          ),
+          _switchTile(
+            icon: Icons.border_inner,
+            title: "锁定拖动边界",
+            value: dragRegionLock,
+            onChanged: (target) async {
+              await setDragRegionLock(target);
+              setState(() {});
+            },
+          ),
+          _sliderTile(
+            icon: Icons.speed,
+            title: "手势速度倍率",
+            valueLabel: "${currentGestureSpeed.toStringAsFixed(1)}x",
+            min: 0.1,
+            max: 5.0,
+            divisions: 49,
+            value: currentGestureSpeed.clamp(0.1, 5.0).toDouble(),
+            onChanged: (value) async {
+              final newValue = (value * 10).roundToDouble() / 10;
+              await setGestureSpeed(newValue);
+              setState(() {});
+            },
+          ),
+        ],
+      ],
+    );
+  }
+
+  Widget _chooseTile({
+    required IconData icon,
+    required String title,
+    required String value,
+    required FutureOr<void> Function() onTap,
+  }) {
+    return ListTile(
+      leading: Icon(icon, color: context.c.icon),
+      title: Text(title, style: TextStyle(color: context.c.text)),
+      trailing: Row(
+        mainAxisSize: MainAxisSize.min,
+        children: [
+          ConstrainedBox(
+            constraints: const BoxConstraints(maxWidth: 100),
+            child: Text(
+              value,
+              textAlign: TextAlign.right,
+              maxLines: 1,
+              overflow: TextOverflow.ellipsis,
+              style: TextStyle(color: context.c.sub),
+            ),
+          ),
+          const SizedBox(width: 4),
+          Icon(Icons.chevron_right, color: context.c.mute),
+        ],
+      ),
+      onTap: () async => await onTap(),
+    );
+  }
+
+  Widget _switchTile({
+    required IconData icon,
+    required String title,
+    required bool value,
+    required FutureOr<void> Function(bool) onChanged,
+  }) {
+    return ListTile(
+      leading: Icon(icon, color: context.c.icon),
+      title: Text(title, style: TextStyle(color: context.c.text)),
+      trailing: Switch(
+        value: value,
+        onChanged: (v) async => await onChanged(v),
+        activeThumbColor: context.c.blue,
+      ),
+    );
+  }
+
+  Widget _sliderTile({
+    required IconData icon,
+    required String title,
+    required String valueLabel,
+    required double min,
+    required double max,
+    required int divisions,
+    required double value,
+    required FutureOr<void> Function(double) onChanged,
+  }) {
+    return ListTile(
+      leading: Icon(icon, color: context.c.icon),
+      title: Text(title, style: TextStyle(color: context.c.text)),
+      subtitle: Row(
+        children: [
+          Expanded(
+            child: Slider(
+              min: min,
+              max: max,
+              divisions: divisions,
+              value: value,
+              onChanged: (v) async => await onChanged(v),
+            ),
+          ),
+          SizedBox(
+            width: 72,
+            child: Text(
+              valueLabel,
+              style: TextStyle(color: context.c.sub, fontSize: 13),
+              textAlign: TextAlign.end,
+              maxLines: 1,
+              overflow: TextOverflow.ellipsis,
+            ),
+          ),
+        ],
+      ),
+    );
+  }
+}
+
+class _ComicReaderWebToonState extends _ComicReaderState {
+  var _controllerTime = DateTime.now().millisecondsSinceEpoch + 400;
+  late final List<Size?> _trueSizes = [];
+  late final zoomable.ItemScrollController _itemScrollController;
+  late final zoomable.ItemPositionsListener _itemPositionsListener;
+  late final zoomable.ScrollOffsetController _scrollOffsetController;
+  late final zoomable.ScrollOffsetListener _scrollOffsetListener;
+  StreamSubscription<double>? _scrollOffsetSubscription;
+  late final ReaderWheel _wheel;
+
+  @override
+  void initState() {
+    for (var _ in widget.pagesResult.pages) {
+      _trueSizes.add(null);
+    }
+    _itemScrollController = zoomable.ItemScrollController();
+    _itemPositionsListener = zoomable.ItemPositionsListener.create();
+    _itemPositionsListener.itemPositions.addListener(_onListCurrentChange);
+    _scrollOffsetController = zoomable.ScrollOffsetController();
+    _scrollOffsetListener = zoomable.ScrollOffsetListener.create();
+    _scrollOffsetSubscription = _scrollOffsetListener.changes.listen((_) {});
+    _wheel = _newListWheel(
+      itemScrollController: _itemScrollController,
+      scrollOffsetController: _scrollOffsetController,
+      lastIndex: widget.pagesResult.pages.length - 1,
+    );
+    super.initState();
+  }
+
+  @override
+  void dispose() {
+    _wheel.dispose();
+    _itemPositionsListener.itemPositions.removeListener(_onListCurrentChange);
+    _scrollOffsetSubscription?.cancel();
+    super.dispose();
+  }
+
+  void _onListCurrentChange() {
+    final positions = _itemPositionsListener.itemPositions.value;
+    if (positions.isEmpty) {
+      return;
+    }
+    var to = positions.first.index;
+    // 包含一个下一章, 假设5张图片 0,1,2,3,4 length=5, 下一章=5
+    if (to >= 0 && to < widget.pagesResult.pages.length) {
+      super._onCurrentChange(to);
+    }
+  }
+
+  double _screenStepSize() {
+    if (widget.readerDirection == ReaderDirection.topToBottom) {
+      return MediaQuery.of(context).size.height * readerScrollByScreenPercentage;
+    }
+    return MediaQuery.of(context).size.width * readerScrollByScreenPercentage;
+  }
+
+  @override
+  void _needJumpTo(int index, bool animation) {
+    if (noAnimation() || animation == false) {
+      _itemScrollController.jumpTo(
+        index: index,
+      );
+    } else {
+      if (DateTime.now().millisecondsSinceEpoch < _controllerTime) {
+        return;
+      }
+      _controllerTime = DateTime.now().millisecondsSinceEpoch + 400;
+      _itemScrollController.scrollTo(
+        index: index, // 减1 当前position 再减少1 前一个
+        duration: const Duration(milliseconds: 400),
+      );
+    }
+  }
+
+  @override
+  void _needScrollForward() {
+    _scrollOffsetController.animateScroll(
+      offset: _screenStepSize(),
+      duration: noAnimation() ? Duration.zero : const Duration(milliseconds: 200),
+      curve: Curves.easeOut,
+    );
+  }
+
+  @override
+  void _needScrollBackward() {
+    _scrollOffsetController.animateScroll(
+      offset: -_screenStepSize(),
+      duration: noAnimation() ? Duration.zero : const Duration(milliseconds: 200),
+      curve: Curves.easeOut,
+    );
+  }
+
+  @override
+  Widget _buildViewer() {
+    return Container(
+      decoration: BoxDecoration(
+        color: context.c.bg,
+      ),
+      child: _buildList(),
+    );
+  }
+
+  Widget _buildList() {
+    return LayoutBuilder(
+      builder: (BuildContext context, BoxConstraints constraints) {
+        // reload _images size
+        List<Widget> _images = [];
+        for (var index = 0; index < widget.pagesResult.pages.length; index++) {
+          late Size renderSize;
+          if (_trueSizes[index] != null) {
+            if (widget.readerDirection == ReaderDirection.topToBottom) {
+              final contentWidth = readerSideFrame(
+                verticalReader: true,
+                viewport: Size(constraints.maxWidth, constraints.maxHeight),
+              ).fit(constraints.maxWidth);
+              renderSize = Size(
+                contentWidth,
+                contentWidth *
+                    _trueSizes[index]!.height /
+                    _trueSizes[index]!.width,
+              );
+            } else {
+              var maxHeight = constraints.maxHeight -
+                  super._appBarHeight() -
+                  (super._fullScreen
+                      ? super._appBarHeight()
+                      : super._bottomBarHeight());
+              maxHeight = readerSideFrame(
+                verticalReader: false,
+                viewport: Size(constraints.maxWidth, constraints.maxHeight),
+              ).fit(maxHeight);
+              renderSize = Size(
+                maxHeight *
+                    _trueSizes[index]!.width /
+                    _trueSizes[index]!.height,
+                maxHeight,
+              );
+            }
+          } else {
+            if (widget.readerDirection == ReaderDirection.topToBottom) {
+              final contentWidth = readerSideFrame(
+                verticalReader: true,
+                viewport: Size(constraints.maxWidth, constraints.maxHeight),
+              ).fit(constraints.maxWidth);
+              renderSize = Size(contentWidth, contentWidth / 2);
+            } else {
+              // ReaderDirection.LEFT_TO_RIGHT
+              // ReaderDirection.RIGHT_TO_LEFT
+              renderSize =
+                  Size(
+                constraints.maxWidth / 2,
+                readerSideFrame(
+                  verticalReader: false,
+                  viewport: Size(constraints.maxWidth, constraints.maxHeight),
+                ).fit(constraints.maxHeight),
+              );
+            }
+          }
+          var currentIndex = index;
+          onTrueSize(Size size) {
+            if (_trueSizes[currentIndex] == size) return;
+            setState(() {
+              _trueSizes[currentIndex] = size;
+            });
+          }
+
+          final pageUrl = widget.pagesResult.pages[index].url;
+          _images.add(
+            ComicImage(
+              key: ValueKey(pageUrl),
+              url: pageUrl,
+              width: renderSize.width,
+              height: renderSize.height,
+              onTrueSize: onTrueSize,
+            ),
+          );
+        }
+        return zoomable.ZoomablePositionedList.builder(
+          enableZoom: false,
+          onPointerScroll: _wheel.onScroll,
+          gestureSpeed: currentGestureSpeed,
+          dragRegionLock: dragRegionLock,
+          scrollOffsetController: _scrollOffsetController,
+          scrollOffsetListener: _scrollOffsetListener,
+          initialScrollIndex: widget.startIndex,
+          scrollDirection: widget.readerDirection == ReaderDirection.topToBottom
+              ? Axis.vertical
+              : Axis.horizontal,
+          reverse: widget.readerDirection == ReaderDirection.rightToLeft,
+          padding: EdgeInsets.only(
+            // 不管全屏与否, 滚动方向如何, 顶部永远保持间距
+            top: super._appBarHeight(),
+            bottom: widget.readerDirection == ReaderDirection.topToBottom
+                ? 130 // 纵向滚动 底部永远都是130的空白
+                : ( // 横向滚动
+                    super._fullScreen
+                        ? super._appBarHeight() // 全屏时底部和顶部到屏幕边框距离一样保持美观
+                        : super._bottomBarHeight())
+            // 非全屏时, 顶部去掉顶部BAR的高度, 底部去掉底部BAR的高度, 形成看似填充的效果
+            ,
+          ),
+          itemScrollController: _itemScrollController,
+          itemPositionsListener: _itemPositionsListener,
+          itemCount: widget.pagesResult.pages.length + 1,
+          itemBuilder: (BuildContext context, int index) {
+            if (widget.pagesResult.pages.length == index) {
+              return _buildNextEp();
+            }
+            return readerSideFrame(
+              verticalReader:
+                  widget.readerDirection == ReaderDirection.topToBottom,
+              viewport: Size(constraints.maxWidth, constraints.maxHeight),
+            ).place(_images[index]);
+          },
+        );
+      },
+    );
+  }
+
+  Widget _buildNextEp() {
+    if (super._fullscreenController()) {
+      return Container();
+    }
+    return Container(
+      color: Colors.transparent,
+      padding: const EdgeInsets.all(20),
+      child: MaterialButton(
+        onPressed: super._onNextOrClose,
+        textColor: Colors.white,
+        child: Container(
+          padding: const EdgeInsets.only(top: 40, bottom: 40),
+          child: Text(super._nextEpText),
+        ),
+      ),
+    );
+  }
+}
+
+class _ComicReaderGalleryState extends _ComicReaderState {
+  late PageController _pageController;
+  late PhotoViewGallery _gallery;
+  late final ReaderWheel _wheel;
+  PhotoViewScaleState _wheelScale = PhotoViewScaleState.initial;
+
+  bool get _wheelPageEnabled =>
+      _wheelScale == PhotoViewScaleState.initial ||
+      _wheelScale == PhotoViewScaleState.zoomedOut;
+
+  bool get _disableGalleryGestures =>
+      currentReaderControllerType == ReaderControllerType.touchDouble ||
+      currentReaderControllerType == ReaderControllerType.touchDoubleOnceNext;
+
+  @override
+  void initState() {
+    _pageController = PageController(initialPage: widget.startIndex);
+    _wheel = _newPageWheel(_wheelTurn);
+    super.initState();
+  }
+
+  int? _galleryStamp;
+
+  Widget _syncedGallery() {
+    final stamp = Object.hash(
+      readerSideInsetListenable.value,
+      currentReaderControllerType,
+    );
+    if (_galleryStamp != stamp) {
+      _galleryStamp = stamp;
+      _gallery = _createGallery();
+    }
+    return _gallery;
+  }
+
+  PhotoViewGallery _createGallery() {
+    return PhotoViewGallery.builder(
+      scrollDirection: widget.readerDirection == ReaderDirection.topToBottom
+          ? Axis.vertical
+          : Axis.horizontal,
+      reverse: widget.readerDirection == ReaderDirection.rightToLeft,
+      backgroundDecoration: BoxDecoration(color: context.c.bg),
+      loadingBuilder: (context, event) => LayoutBuilder(
+        builder: (BuildContext context, BoxConstraints constraints) {
+          return buildLoading(constraints.maxWidth, constraints.maxHeight);
+        },
+      ),
+      pageController: _pageController,
+      onPageChanged: _onGalleryPageChange,
+      scaleStateChangedCallback: (state) => _wheelScale = state,
+      itemCount: widget.pagesResult.pages.length,
+      allowImplicitScrolling: true,
+      builder: (BuildContext context, int index) {
+        final vertical =
+            widget.readerDirection == ReaderDirection.topToBottom;
+        final provider = ComicImageProvider(
+          url: widget.pagesResult.pages[index].url,
+        );
+        return PhotoViewGalleryPageOptions.customChild(
+          disableGestures: _disableGalleryGestures,
+          child: readerMouseWheel(
+            enabled: () => _wheelPageEnabled,
+            onScroll: _wheel.onScroll,
+            child: LayoutBuilder(
+              builder: (BuildContext context, BoxConstraints constraints) {
+                return Padding(
+                  padding: readerSidePaddingOf(
+                    context,
+                    constraints,
+                    verticalReader: vertical,
+                  ),
+                  child: Image(
+                    image: provider,
+                    fit: BoxFit.contain,
+                    filterQuality: FilterQuality.high,
+                    errorBuilder: (b, e, s) {
+                      print("$e,$s");
+                      return buildError(
+                        constraints.maxWidth,
+                        constraints.maxHeight,
+                      );
+                    },
+                  ),
+                );
+              },
+            ),
+          ),
+        );
+      },
+    );
+  }
+
+  Future<void> _wheelTurn(int direction) {
+    if (!_pageController.hasClients) return Future.value();
+    final current = _pageController.page?.round() ?? _current;
+    final last = widget.pagesResult.pages.length - 1;
+    if (last < 0) return Future.value();
+    final index = (current + direction).clamp(0, last);
+    if (index == current) return Future.value();
+    if (readerWheelNoAnimation()) {
+      _pageController.jumpToPage(index);
+      return Future.value();
+    }
+    return _pageController.animateToPage(
+      index,
+      duration: const Duration(milliseconds: 400),
+      curve: Curves.ease,
+    );
+  }
+
+  @override
+  void dispose() {
+    _wheel.dispose();
+    _pageController.dispose();
+    super.dispose();
+  }
+
+  @override
+  Widget _buildViewer() {
+    return Column(
+      children: [
+        Container(height: _fullScreen ? 0 : super._appBarHeight()),
+        Expanded(
+          child: Stack(
+            children: [
+              _syncedGallery(),
+              _buildNextEpController(),
+            ],
+          ),
+        ),
+        Container(height: _fullScreen ? 0 : super._bottomBarHeight()),
+      ],
+    );
+  }
+
+  @override
+  _needJumpTo(int pageIndex, bool animation) {
+    if (!noAnimation() && animation) {
+      _pageController.animateToPage(
+        pageIndex,
+        duration: const Duration(milliseconds: 400),
+        curve: Curves.ease,
+      );
+    } else {
+      _pageController.jumpToPage(pageIndex);
+    }
+  }
+
+  void _onGalleryPageChange(int to) {
+    super._onCurrentChange(to);
+  }
+
+  Widget _buildNextEpController() {
+    if (super._fullscreenController()) {
+      return Container();
+    }
+    if (_current < widget.pagesResult.pages.length - 1) return Container();
+    return Align(
+      alignment: Alignment.bottomRight,
+      child: Material(
+        color: Colors.transparent,
+        child: Container(
+          margin: const EdgeInsets.only(bottom: 10),
+          padding:
+              const EdgeInsets.only(left: 10, right: 10, top: 4, bottom: 4),
+          decoration: const BoxDecoration(
+            borderRadius: BorderRadius.only(
+              topLeft: Radius.circular(10),
+              bottomLeft: Radius.circular(10),
+            ),
+            color: Color(0x88000000),
+          ),
+          child: GestureDetector(
+            onTap: super._onNextOrClose,
+            child: Text(
+              super._nextEpText,
+              style: const TextStyle(color: Colors.white),
+            ),
+          ),
+        ),
+      ),
+    );
+  }
+}
+
+class _ListViewReaderState extends _ComicReaderState
+    with SingleTickerProviderStateMixin {
+  final List<Size?> _trueSizes = [];
+  var _controllerTime = DateTime.now().millisecondsSinceEpoch + 400;
+  late final zoomable.ItemScrollController _itemScrollController;
+  late final zoomable.ItemPositionsListener _itemPositionsListener;
+  late final zoomable.ScrollOffsetController _scrollOffsetController;
+  late final zoomable.ScrollOffsetListener _scrollOffsetListener;
+  StreamSubscription<double>? _scrollOffsetSubscription;
+  late final ReaderWheel _wheel;
+
+  @override
+  void initState() {
+    for (var _ in widget.pagesResult.pages) {
+      _trueSizes.add(null);
+    }
+    _itemScrollController = zoomable.ItemScrollController();
+    _itemPositionsListener = zoomable.ItemPositionsListener.create();
+    _itemPositionsListener.itemPositions.addListener(_onListCurrentChange);
+    _scrollOffsetController = zoomable.ScrollOffsetController();
+    _scrollOffsetListener = zoomable.ScrollOffsetListener.create();
+    _scrollOffsetSubscription = _scrollOffsetListener.changes.listen((_) {});
+    _wheel = _newListWheel(
+      itemScrollController: _itemScrollController,
+      scrollOffsetController: _scrollOffsetController,
+      lastIndex: widget.pagesResult.pages.length - 1,
+    );
+    super.initState();
+  }
+
+  @override
+  void dispose() {
+    _wheel.dispose();
+    _itemPositionsListener.itemPositions.removeListener(_onListCurrentChange);
+    _scrollOffsetSubscription?.cancel();
+    super.dispose();
+  }
+
+  @override
+  void _needJumpTo(int index, bool animation) {
+    if (noAnimation() || animation == false) {
+      _itemScrollController.jumpTo(index: index);
+    } else {
+      if (DateTime.now().millisecondsSinceEpoch < _controllerTime) {
+        return;
+      }
+      _controllerTime = DateTime.now().millisecondsSinceEpoch + 400;
+      _itemScrollController.scrollTo(
+        index: index,
+        duration: const Duration(milliseconds: 400),
+      );
+    }
+  }
+
+  double _screenStepSize() {
+    if (currentReaderDirection == ReaderDirection.topToBottom) {
+      return MediaQuery.of(context).size.height * readerScrollByScreenPercentage;
+    }
+    return MediaQuery.of(context).size.width * readerScrollByScreenPercentage;
+  }
+
+  @override
+  void _needScrollForward() {
+    _scrollOffsetController.animateScroll(
+      offset: _screenStepSize(),
+      duration: noAnimation() ? Duration.zero : const Duration(milliseconds: 200),
+      curve: Curves.easeOut,
+    );
+  }
+
+  @override
+  void _needScrollBackward() {
+    _scrollOffsetController.animateScroll(
+      offset: -_screenStepSize(),
+      duration: noAnimation() ? Duration.zero : const Duration(milliseconds: 200),
+      curve: Curves.easeOut,
+    );
+  }
+
+  void _onListCurrentChange() {
+    final positions = _itemPositionsListener.itemPositions.value;
+    if (positions.isEmpty) {
+      return;
+    }
+    final to = positions.first.index;
+    if (to >= 0 && to < widget.pagesResult.pages.length) {
+      super._onCurrentChange(to);
+    }
+  }
+
+  @override
+  Widget _buildViewer() {
+    return Container(
+      decoration: BoxDecoration(
+        color: context.c.bg,
+      ),
+      child: _buildList(),
+    );
+  }
+
+  Widget _buildList() {
+    return LayoutBuilder(
+      builder: (BuildContext context, BoxConstraints constraints) {
+        // reload _images size
+        List<Widget> _images = [];
+        for (var index = 0; index < widget.pagesResult.pages.length; index++) {
+          late Size renderSize;
+          if (_trueSizes[index] != null) {
+            if (currentReaderDirection == ReaderDirection.topToBottom) {
+              final contentWidth = readerSideFrame(
+                verticalReader: true,
+                viewport: Size(constraints.maxWidth, constraints.maxHeight),
+              ).fit(constraints.maxWidth);
+              renderSize = Size(
+                contentWidth,
+                contentWidth *
+                    _trueSizes[index]!.height /
+                    _trueSizes[index]!.width,
+              );
+            } else {
+              var maxHeight = constraints.maxHeight -
+                  super._appBarHeight() -
+                  (super._fullScreen
+                      ? super._appBarHeight()
+                      : super._bottomBarHeight());
+              maxHeight = readerSideFrame(
+                verticalReader: false,
+                viewport: Size(constraints.maxWidth, constraints.maxHeight),
+              ).fit(maxHeight);
+              renderSize = Size(
+                maxHeight *
+                    _trueSizes[index]!.width /
+                    _trueSizes[index]!.height,
+                maxHeight,
+              );
+            }
+          } else {
+            if (currentReaderDirection == ReaderDirection.topToBottom) {
+              final contentWidth = readerSideFrame(
+                verticalReader: true,
+                viewport: Size(constraints.maxWidth, constraints.maxHeight),
+              ).fit(constraints.maxWidth);
+              renderSize = Size(contentWidth, contentWidth / 2);
+            } else {
+              // ReaderDirection.LEFT_TO_RIGHT
+              // ReaderDirection.RIGHT_TO_LEFT
+              renderSize =
+                  Size(
+                constraints.maxWidth / 2,
+                readerSideFrame(
+                  verticalReader: false,
+                  viewport: Size(constraints.maxWidth, constraints.maxHeight),
+                ).fit(constraints.maxHeight),
+              );
+            }
+          }
+          var currentIndex = index;
+          onTrueSize(Size size) {
+            if (_trueSizes[currentIndex] == size) return;
+            setState(() {
+              _trueSizes[currentIndex] = size;
+            });
+          }
+
+          final pageUrl = widget.pagesResult.pages[index].url;
+          _images.add(
+            ComicImage(
+              key: ValueKey(pageUrl),
+              url: pageUrl,
+              width: renderSize.width,
+              height: renderSize.height,
+              onTrueSize: onTrueSize,
+            ),
+          );
+        }
+        return zoomable.ZoomablePositionedList.builder(
+          enableZoom: true,
+          onPointerScroll: _wheel.onScroll,
+          gestureSpeed: currentGestureSpeed,
+          dragRegionLock: dragRegionLock,
+          minScale: readerZoomMinScale,
+          maxScale: readerZoomMaxScale,
+          doubleTapScale: readerZoomDoubleTapScale,
+          doubleTapAnimationDuration:
+            noAnimation() ? Duration.zero : const Duration(milliseconds: 200),
+          enableDoubleTapZoom:
+            currentReaderControllerType != ReaderControllerType.touchDouble &&
+              currentReaderControllerType !=
+                ReaderControllerType.touchDoubleOnceNext,
+          scrollOffsetController: _scrollOffsetController,
+          scrollOffsetListener: _scrollOffsetListener,
+          initialScrollIndex: widget.startIndex,
+          scrollDirection: currentReaderDirection == ReaderDirection.topToBottom
+              ? Axis.vertical
+              : Axis.horizontal,
+          reverse: currentReaderDirection == ReaderDirection.rightToLeft,
+          padding: EdgeInsets.only(
+            // 不管全屏与否, 滚动方向如何, 顶部永远保持间距
+            top: super._appBarHeight(),
+            bottom: currentReaderDirection == ReaderDirection.topToBottom
+                ? 130 // 纵向滚动 底部永远都是130的空白
+                : ( // 横向滚动
+                    super._fullScreen
+                        ? super._appBarHeight() // 全屏时底部和顶部到屏幕边框距离一样保持美观
+                        : super._bottomBarHeight())
+            // 非全屏时, 顶部去掉顶部BAR的高度, 底部去掉底部BAR的高度, 形成看似填充的效果
+            ,
+          ),
+          itemScrollController: _itemScrollController,
+          itemPositionsListener: _itemPositionsListener,
+          itemCount: widget.pagesResult.pages.length + 1,
+          itemBuilder: (BuildContext context, int index) {
+            if (widget.pagesResult.pages.length == index) {
+              return _buildNextEp();
+            }
+            return readerSideFrame(
+              verticalReader:
+                  currentReaderDirection == ReaderDirection.topToBottom,
+              viewport: Size(constraints.maxWidth, constraints.maxHeight),
+            ).place(_images[index]);
+          },
+        );
+      },
+    );
+  }
+
+  Widget _buildNextEp() {
+    if (super._fullscreenController()) {
+      return Container();
+    }
+    return Container(
+      padding: const EdgeInsets.all(20),
+      child: MaterialButton(
+        onPressed: super._onNextOrClose,
+        textColor: Colors.white,
+        child: Container(
+          padding: const EdgeInsets.only(top: 40, bottom: 40),
+          child: Text(super._nextEpText),
+        ),
+      ),
+    );
+  }
+
+}
+
+class _ComicReaderTwoPageGalleryState extends _ComicReaderState {
+  late PageController _pageController;
+  late PhotoViewGallery _gallery;
+  late final int _spreadCount;
+  late final ReaderWheel _wheel;
+  PhotoViewScaleState _wheelScale = PhotoViewScaleState.initial;
+
+  bool get _wheelPageEnabled =>
+      _wheelScale == PhotoViewScaleState.initial ||
+      _wheelScale == PhotoViewScaleState.zoomedOut;
+
+  bool get _disableGalleryGestures =>
+      currentReaderControllerType == ReaderControllerType.touchDouble ||
+      currentReaderControllerType == ReaderControllerType.touchDoubleOnceNext;
+
+  @override
+  void initState() {
+    _spreadCount = (widget.pagesResult.pages.length + 1) ~/ 2;
+    _pageController = PageController(initialPage: widget.startIndex ~/ 2);
+    _wheel = _newPageWheel(_wheelTurn);
+    super.initState();
+  }
+
+  int? _galleryStamp;
+
+  Widget _syncedGallery() {
+    final stamp = Object.hash(
+      readerSideInsetListenable.value,
+      currentReaderControllerType,
+      currentTwoPageDirection,
+      currentReaderTwoPageDirection,
+    );
+    if (_galleryStamp != stamp) {
+      _galleryStamp = stamp;
+      _gallery = _createGallery();
+    }
+    return _gallery;
+  }
+
+  PhotoViewGallery _createGallery() {
+    return PhotoViewGallery.builder(
+      scrollDirection: widget.readerDirection == ReaderDirection.topToBottom
+          ? Axis.vertical
+          : Axis.horizontal,
+      reverse: widget.readerDirection == ReaderDirection.rightToLeft,
+      backgroundDecoration: BoxDecoration(color: context.c.bg),
+      pageController: _pageController,
+      onPageChanged: _onGalleryPageChange,
+      scaleStateChangedCallback: (state) => _wheelScale = state,
+      itemCount: _spreadCount,
+      allowImplicitScrolling: true,
+      builder: (BuildContext context, int spreadIndex) {
+        final leftIndex = spreadIndex * 2;
+        final rightIndex = leftIndex + 1;
+
+        Widget left = _buildPageImage(leftIndex);
+        Widget right = rightIndex < widget.pagesResult.pages.length
+            ? _buildPageImage(rightIndex)
+            : const SizedBox.shrink();
+
+        if (currentTwoPageDirection == TwoPageDirection.rightToLeft) {
+          final tmp = left;
+          left = right;
+          right = tmp;
+        }
+
+        late Alignment leftAlignment, rightAlignment;
+        switch (currentReaderTwoPageDirection) {
+          case ReaderTwoPageDirection.closeTo:
+            leftAlignment = Alignment.centerRight;
+            rightAlignment = Alignment.centerLeft;
+            break;
+          case ReaderTwoPageDirection.pullAway:
+            leftAlignment = Alignment.centerLeft;
+            rightAlignment = Alignment.centerRight;
+            break;
+          case ReaderTwoPageDirection.eachCentered:
+            leftAlignment = Alignment.center;
+            rightAlignment = Alignment.center;
+            break;
+        }
+
+        return PhotoViewGalleryPageOptions.customChild(
+          disableGestures: _disableGalleryGestures,
+          filterQuality: FilterQuality.high,
+          child: readerMouseWheel(
+            enabled: () => _wheelPageEnabled,
+            onScroll: _wheel.onScroll,
+            child: LayoutBuilder(
+            builder: (BuildContext context, BoxConstraints constraints) {
+              final w = constraints.hasBoundedWidth
+                  ? constraints.maxWidth
+                  : MediaQuery.of(context).size.width;
+              final h = constraints.hasBoundedHeight
+                  ? constraints.maxHeight
+                  : MediaQuery.of(context).size.height;
+              final vertical =
+                  widget.readerDirection == ReaderDirection.topToBottom;
+              final frame = readerSideFrame(
+                verticalReader: vertical,
+                viewport: Size(w, h),
+              );
+              final contentW = vertical ? frame.fit(w) : w;
+              final contentH = vertical ? h : frame.fit(h);
+              return SizedBox(
+                width: w,
+                height: h,
+                child: Align(
+                  alignment: Alignment.center,
+                  child: SizedBox(
+                    width: contentW,
+                    height: contentH,
+                    child: Row(
+                      children: [
+                        SizedBox(
+                          width: contentW / 2,
+                          height: contentH,
+                          child: Align(
+                            alignment: leftAlignment,
+                            child: left,
+                          ),
+                        ),
+                        SizedBox(
+                          width: contentW / 2,
+                          height: contentH,
+                          child: Align(
+                            alignment: rightAlignment,
+                            child: right,
+                          ),
+                        ),
+                      ],
+                    ),
+                  ),
+                ),
+              );
+            },
+          ),
+          ),
+        );
+      },
+    );
+  }
+
+  Future<void> _wheelTurn(int direction) {
+    if (!_pageController.hasClients) return Future.value();
+    final current = _pageController.page?.round() ?? (widget.startIndex ~/ 2);
+    final last = _spreadCount - 1;
+    if (last < 0) return Future.value();
+    final index = (current + direction).clamp(0, last);
+    if (index == current) return Future.value();
+    if (readerWheelNoAnimation()) {
+      _pageController.jumpToPage(index);
+      return Future.value();
+    }
+    return _pageController.animateToPage(
+      index,
+      duration: const Duration(milliseconds: 400),
+      curve: Curves.ease,
+    );
+  }
+
+  Widget _buildPageImage(int index) {
+    if (index < 0 || index >= widget.pagesResult.pages.length) {
+      return const SizedBox.shrink();
+    }
+    return Image(
+      image: ComicImageProvider(url: widget.pagesResult.pages[index].url),
+      fit: BoxFit.contain,
+      filterQuality: FilterQuality.high,
+      errorBuilder: (b, e, s) {
+        print("$e,$s");
+        return const Center(
+          child: Icon(Icons.broken_image_outlined, color: Colors.white70),
+        );
+      },
+    );
+  }
+
+  @override
+  void dispose() {
+    _wheel.dispose();
+    _pageController.dispose();
+    super.dispose();
+  }
+
+  @override
+  Widget _buildViewer() {
+    return Column(
+      children: [
+        Container(height: _fullScreen ? 0 : super._appBarHeight()),
+        Expanded(
+          child: Stack(
+            children: [
+              _syncedGallery(),
+              _buildNextEpController(),
+            ],
+          ),
+        ),
+        Container(height: _fullScreen ? 0 : super._bottomBarHeight()),
+      ],
+    );
+  }
+
+  @override
+  _needJumpTo(int pageIndex, bool animation) {
+    final target = pageIndex ~/ 2;
+    if (!noAnimation() && animation) {
+      _pageController.animateToPage(
+        target,
+        duration: const Duration(milliseconds: 400),
+        curve: Curves.ease,
+      );
+    } else {
+      _pageController.jumpToPage(target);
+    }
+  }
+
+  void _onGalleryPageChange(int spreadIndex) {
+    super._onCurrentChange(spreadIndex * 2);
+  }
+
+  Widget _buildNextEpController() {
+    if (super._fullscreenController()) {
+      return Container();
+    }
+    if (_current < widget.pagesResult.pages.length - 2) return Container();
+    return Align(
+      alignment: Alignment.bottomRight,
+      child: Material(
+        color: Colors.transparent,
+        child: Container(
+          margin: const EdgeInsets.only(bottom: 10),
+          padding:
+              const EdgeInsets.only(left: 10, right: 10, top: 4, bottom: 4),
+          decoration: const BoxDecoration(
+            borderRadius: BorderRadius.only(
+              topLeft: Radius.circular(10),
+              bottomLeft: Radius.circular(10),
+            ),
+            color: Color(0x88000000),
+          ),
+          child: GestureDetector(
+            onTap: super._onNextOrClose,
+            child: Text(
+              super._nextEpText,
+              style: const TextStyle(color: Colors.white),
+            ),
+          ),
+        ),
+      ),
+    );
+  }
+}
+
+class _ReaderPill extends StatelessWidget {
+  final IconData? icon;
+  final String label;
+  final bool active;
+  final VoidCallback onTap;
+
+  const _ReaderPill({this.icon, required this.label, this.active = false, required this.onTap});
+
+  @override
+  Widget build(BuildContext context) {
+    final c = context.c;
+    final fg = active ? c.blue : c.text;
+    return GestureDetector(
+      onTap: onTap,
+      child: Container(
+        height: 33,
+        padding: EdgeInsets.only(left: icon != null ? 8 : 14, right: 14),
+        decoration: BoxDecoration(
+          color: active ? (c.dark ? c.selectedBg : const Color(0xFFE8F0FE)) : c.card,
+          borderRadius: BorderRadius.circular(999),
+          border: Border.all(
+            color: active ? const Color.fromRGBO(59, 134, 247, 0.28) : c.hairline,
+            width: active ? 1 : 0.5,
+          ),
+        ),
+        child: Row(
+          mainAxisSize: MainAxisSize.min,
+          children: [
+            if (icon != null) Icon(icon, size: 16, color: fg),
+            if (icon != null) const SizedBox(width: 2),
+            Text(label, style: TextStyle(color: fg, fontSize: 12.5, fontWeight: FontWeight.w600)),
+          ],
+        ),
+      ),
+    );
+  }
+}
+
+class _DockBtn extends StatelessWidget {
+  final IconData icon;
+  final String label;
+  final VoidCallback onTap;
+
+  const _DockBtn({required this.icon, required this.label, required this.onTap});
+
+  @override
+  Widget build(BuildContext context) {
+    final c = context.c;
+    return Padding(
+      padding: const EdgeInsets.symmetric(horizontal: 2),
+      child: Material(
+        color: Colors.transparent,
+        borderRadius: BorderRadius.circular(18),
+        clipBehavior: Clip.antiAlias,
+        child: InkWell(
+          onTap: onTap,
+          splashColor: const Color.fromRGBO(47, 125, 246, 0.2),
+          child: SizedBox(
+            width: 56,
+            height: 42,
+            child: Column(
+              mainAxisAlignment: MainAxisAlignment.center,
+              children: [
+                Icon(icon, size: 19, color: c.sub),
+                const SizedBox(height: 1),
+                Text(
+                  label,
+                  maxLines: 1,
+                  overflow: TextOverflow.ellipsis,
+                  style: TextStyle(fontSize: 10, fontWeight: FontWeight.w500, color: c.sub),
+                ),
+              ],
+            ),
+          ),
+        ),
+      ),
+    );
+  }
+}
+
+class _PageTrack extends StatelessWidget {
+  final int value;
+  final int max;
+  final ValueChanged<int> onChanged;
+  final ValueChanged<int> onEnd;
+
+  const _PageTrack({required this.value, required this.max, required this.onChanged, required this.onEnd});
+
+  @override
+  Widget build(BuildContext context) {
+    final c = context.c;
+    return LayoutBuilder(builder: (context, box) {
+      final w = box.maxWidth;
+      final ratio = max <= 0 ? 0.0 : (value / max).clamp(0.0, 1.0);
+      int at(double dx) => max <= 0 ? 0 : ((dx / w).clamp(0.0, 1.0) * max).round();
+      return GestureDetector(
+        behavior: HitTestBehavior.opaque,
+        onTapUp: (d) => onEnd(at(d.localPosition.dx)),
+        onHorizontalDragUpdate: (d) => onChanged(at(d.localPosition.dx)),
+        onHorizontalDragEnd: (_) => onEnd(value),
+        child: SizedBox(
+          height: 30,
+          child: Stack(
+            alignment: Alignment.centerLeft,
+            clipBehavior: Clip.none,
+            children: [
+              Container(
+                height: 4,
+                decoration: BoxDecoration(color: c.progressTrack, borderRadius: BorderRadius.circular(2)),
+              ),
+              Container(
+                width: w * ratio,
+                height: 4,
+                decoration: BoxDecoration(color: c.blue, borderRadius: BorderRadius.circular(2)),
+              ),
+              Positioned(
+                left: w * ratio - 7,
+                child: Container(
+                  width: 14,
+                  height: 14,
+                  decoration: BoxDecoration(
+                    color: c.card,
+                    shape: BoxShape.circle,
+                    border: Border.all(color: c.blue, width: 2),
+                  ),
+                ),
+              ),
+            ],
+          ),
+        ),
+      );
+    });
+  }
+}
