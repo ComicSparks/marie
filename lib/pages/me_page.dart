@@ -4,7 +4,9 @@ import 'package:marie/src/rust/api/wax.dart' as rust;
 
 import '../basic/commons.dart';
 import '../basic/nav.dart';
+import '../configs/always_enter_browser.dart';
 import '../configs/list_mode.dart';
+import '../configs/passed.dart';
 import '../configs/login_state.dart';
 import '../configs/recommend_links.dart';
 import '../configs/themes.dart';
@@ -203,6 +205,33 @@ class _MePageState extends State<MePage> {
         ),
         GroupLabel(t('系統設定')),
         CardGroup(children: [
+          RowCard(
+            icon: Ionicons.globe_outline,
+            color: const Color(0xFF6B7280),
+            label: t('每次進入都是瀏覽器'),
+            sub: currentAlwaysEnterBrowser() ? t('已開啟') : t('已關閉'),
+            chevron: false,
+            trailing: IgnorePointer(
+              child: Switch(
+                value: currentAlwaysEnterBrowser(),
+                onChanged: (_) {},
+              ),
+            ),
+            onTap: () async {
+              await setAlwaysEnterBrowser(!currentAlwaysEnterBrowser());
+              if (mounted) setState(() {});
+            },
+          ),
+          RowCard(
+            icon: Ionicons.refresh_outline,
+            color: const Color(0xFF6B7280),
+            label: t('重置瀏覽器'),
+            onTap: () async {
+              await clearPassed();
+              if (!context.mounted) return;
+              showToast(context, t('下次啟動會回到瀏覽器'));
+            },
+          ),
           RowCard(
             icon: Ionicons.language_outline,
             color: const Color(0xFF2F7DF6),

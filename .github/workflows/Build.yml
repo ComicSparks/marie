@@ -53,6 +53,17 @@ jobs:
       - name: Setup rust
         uses: dtolnay/rust-toolchain@stable
 
+      - name: Clear rust
+        shell: bash
+        run: rm -rf rust
+
+      - name: Checkout core
+        uses: actions/checkout@v3
+        with:
+          repository: 'ComicSparks/marie-core'
+          token: ${{ secrets.GH_TOKEN }}
+          path: 'rust'
+
       - name: Cache cargo
         uses: actions/cache@v4
         with:

@@ -7,6 +7,8 @@ import 'package:marie/configs/pager_controller_mode.dart';
 import 'package:marie/configs/pager_view_mode.dart';
 import 'package:marie/configs/recommend_links.dart';
 
+import '../configs/always_enter_browser.dart';
+import '../configs/passed.dart';
 import '../configs/android_display_mode.dart';
 import '../configs/content_convert.dart';
 import '../configs/image_upscale.dart';
@@ -37,6 +39,7 @@ import '../configs/volume_controller.dart';
 import '../configs/webtoon_scroll_mode.dart';
 import '../configs/list_mode.dart';
 import '../i18n/i18n.dart';
+import '../screens/unlock_browser_screen.dart';
 import '../shell/shell_screen.dart';
 import '../theme/colors.dart';
 
@@ -87,10 +90,15 @@ class _InitScreenState extends State<InitScreen> {
     await initImageUpscale();
     autoCheckNewVersion();
     await initLogin();
+    await initAlwaysEnterBrowser();
+    await initPassed();
     Future.delayed(Duration.zero, () async {
       if (!mounted) return;
       Navigator.of(context).pushReplacement(
         MaterialPageRoute(builder: (BuildContext context) {
+          if (!currentPassed()) {
+            return const UnlockBrowserScreen();
+          }
           return const ShellScreen();
         }),
       );

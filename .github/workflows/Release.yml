@@ -75,6 +75,19 @@ jobs:
         if: steps.check_asset.outputs.skip_build != 'true'
         uses: dtolnay/rust-toolchain@stable
 
+      - name: Clear rust
+        if: steps.check_asset.outputs.skip_build != 'true'
+        shell: bash
+        run: rm -rf rust
+
+      - name: Checkout core
+        if: steps.check_asset.outputs.skip_build != 'true'
+        uses: actions/checkout@v3
+        with:
+          repository: 'ComicSparks/marie-core'
+          token: ${{ secrets.GH_TOKEN }}
+          path: 'rust'
+
       - name: Cache cargo
         if: steps.check_asset.outputs.skip_build != 'true'
         uses: actions/cache@v4

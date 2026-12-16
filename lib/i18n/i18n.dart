@@ -115,4 +115,19 @@ const Map<String, Map<String, String>> _extras = {
   '下載線程': {'zh-CN': '下载线程', 'en': 'Download threads', 'ja': 'ダウンロードスレッド'},
   '本地': {'zh-CN': '本地', 'en': 'Local', 'ja': 'ローカル'},
   '登錄': {'zh-CN': '登录', 'en': 'Sign in', 'ja': 'ログイン'},
+  '輸入網址': {'zh-CN': '输入网址', 'en': 'Enter a URL', 'ja': 'URLを入力'},
+  '重新整理': {'zh-CN': '刷新', 'en': 'Reload', 'ja': '再読み込み'},
+  '每次進入都是瀏覽器': {
+    'zh-CN': '每次进入都是浏览器',
+    'en': 'Open as a browser every time',
+    'ja': '毎回ブラウザで開く',
+  },
+  '已開啟': {'zh-CN': '已开启', 'en': 'On', 'ja': 'オン'},
+  '已關閉': {'zh-CN': '已关闭', 'en': 'Off', 'ja': 'オフ'},
+  '重置瀏覽器': {'zh-CN': '重置浏览器', 'en': 'Reset browser', 'ja': 'ブラウザをリセット'},
+  '下次啟動會回到瀏覽器': {
+    'zh-CN': '下次启动会回到浏览器',
+    'en': 'The next launch opens the browser',
+    'ja': '次回起動時はブラウザに戻ります',
+  },
 };
