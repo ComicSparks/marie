@@ -68,12 +68,15 @@ class Btn extends StatelessWidget {
       child: Container(
         height: 28,
         padding: const EdgeInsets.symmetric(horizontal: 12),
-        alignment: Alignment.center,
         decoration: BoxDecoration(
+          color: c.card,
           borderRadius: BorderRadius.circular(8),
           border: Border.all(color: border),
         ),
-        child: Text(label, style: TextStyle(fontSize: 12, fontWeight: FontWeight.w600, color: fg)),
+        child: Center(
+          widthFactor: 1,
+          child: Text(label, style: TextStyle(fontSize: 12, fontWeight: FontWeight.w600, color: fg)),
+        ),
       ),
     );
   }

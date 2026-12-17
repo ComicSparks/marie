@@ -30,6 +30,32 @@ class Meta extends StatelessWidget {
   }
 }
 
+/// Plain 11.5 sub-coloured line in shelf rows (e.g. 「分類 · 時間」).
+class MetaLine extends StatelessWidget {
+  final String text;
+  final bool strong;
+
+  const MetaLine(this.text, {super.key, this.strong = false});
+
+  @override
+  Widget build(BuildContext context) {
+    final c = context.c;
+    return Padding(
+      padding: const EdgeInsets.only(top: 3),
+      child: Text(
+        text,
+        maxLines: 1,
+        overflow: TextOverflow.ellipsis,
+        style: TextStyle(
+          fontSize: 11.5,
+          color: strong ? c.text : c.sub,
+          fontWeight: strong ? FontWeight.w600 : FontWeight.w400,
+        ),
+      ),
+    );
+  }
+}
+
 class ProgressLine extends StatelessWidget {
   final double value;
   final Color? color;

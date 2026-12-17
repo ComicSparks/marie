@@ -69,6 +69,8 @@ class Album {
   final int rank;
   final int chapters;
   final String author;
+  final String favTime;
+  final String shelf;
 
   const Album({
     required this.id,
@@ -85,6 +87,8 @@ class Album {
     this.rank = 0,
     this.chapters = 0,
     this.author = '',
+    this.favTime = '',
+    this.shelf = '',
   });
 
   factory Album.fromJson(Map<String, dynamic> j) => Album(
@@ -102,6 +106,8 @@ class Album {
         rank: asInt(j['rank']),
         chapters: asInt(j['chapters'] ?? j['chapter_count']),
         author: asStr(j['author']),
+        favTime: asStr(j['favTime'] ?? j['fav_time']),
+        shelf: asStr(j['shelf']),
       );
 
   ComicSimple toSimple() => ComicSimple(id: id, cover: cover, title: title, favouriteId: 0);
