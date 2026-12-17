@@ -71,11 +71,18 @@ class _AboutPageState extends State<AboutPage> {
           const SizedBox(height: 24),
           CardGroup(children: [
             RowCard(
+              icon: Ionicons.information_circle_outline,
+              color: const Color(0xFF6B7280),
+              label: t('當前版本'),
+              value: currentVersion(),
+              chevron: false,
+            ),
+            RowCard(
               icon: Ionicons.refresh_outline,
               color: const Color(0xFF0EA5E9),
               label: t('檢查更新'),
               value: _checking ? t('檢查中…') : (latest ?? ''),
-              dot: latest != null,
+              dot: updateBadgeVisible(),
               onTap: _checking ? null : _check,
             ),
             if (latest != null)

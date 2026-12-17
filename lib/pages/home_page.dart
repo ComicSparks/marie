@@ -116,57 +116,45 @@ class _HomePageState extends State<HomePage> {
     );
   }
 
+  /// Style toggle and category filter, packed to the right of the home tabs.
+  /// Kept out of the tab's own width so switching pages does not resize the tabs.
+  Widget _tabTools() {
+    final ranking = _tab == 2;
+    return Row(
+      mainAxisSize: MainAxisSize.min,
+      children: [
+        _layoutToggle(ranking ? _rankGrid : _cateGrid, () {
+          if (ranking) {
+            setState(() => _rankGrid = !_rankGrid);
+            saveGrid('home-rank', _rankGrid);
+          } else {
+            setState(() => _cateGrid = !_cateGrid);
+            saveGrid('home-cate', _cateGrid);
+          }
+        }),
+        const SizedBox(width: 6),
+        FilterButton(
+          label: ranking ? (_rankCate == 0 ? t('全部') : cateLabel(_rankCate, t)) : cateLabel(_cateId, t),
+          active: _panel == (ranking ? 'rank' : 'cate'),
+          maxWidth: 120,
+          onTap: () => setState(() {
+            final id = ranking ? 'rank' : 'cate';
+            _panel = _panel == id ? null : id;
+          }),
+        ),
+      ],
+    );
+  }
+
   Widget _filterRow() {
-    switch (_tab) {
-      case 1:
-        return Padding(
-          padding: const EdgeInsets.fromLTRB(14, 0, 14, 8),
-          child: Row(
-            children: [
-              const Spacer(),
-              _layoutToggle(_cateGrid, () {
-                setState(() => _cateGrid = !_cateGrid);
-                saveGrid('home-cate', _cateGrid);
-              }),
-              const SizedBox(width: 6),
-              FilterButton(
-                label: cateLabel(_cateId, t),
-                active: _panel == 'cate',
-                onTap: () => setState(() => _panel = _panel == 'cate' ? null : 'cate'),
-              ),
-            ],
-          ),
-        );
-      case 2:
-        return Padding(
-          padding: const EdgeInsets.fromLTRB(14, 0, 14, 10),
-          child: Row(
-            crossAxisAlignment: CrossAxisAlignment.center,
-            children: [
-              Expanded(
-                child: RankTabs(
-                  value: _rankType,
-                  onChanged: (v) => setState(() => _rankType = v),
-                ),
-              ),
-              const SizedBox(width: 6),
-              _layoutToggle(_rankGrid, () {
-                setState(() => _rankGrid = !_rankGrid);
-                saveGrid('home-rank', _rankGrid);
-              }),
-              const SizedBox(width: 8),
-              FilterButton(
-                label: _rankCate == 0 ? t('全部') : cateLabel(_rankCate, t),
-                active: _panel == 'rank',
-                maxWidth: 84,
-                onTap: () => setState(() => _panel = _panel == 'rank' ? null : 'rank'),
-              ),
-            ],
-          ),
-        );
-      default:
-        return const SizedBox.shrink();
-    }
+    if (_tab != 2) return const SizedBox.shrink();
+    return Padding(
+      padding: const EdgeInsets.fromLTRB(14, 0, 14, 10),
+      child: RankTabs(
+        value: _rankType,
+        onChanged: (v) => setState(() => _rankType = v),
+      ),
+    );
   }
 
   @override
@@ -202,18 +190,36 @@ class _HomePageState extends State<HomePage> {
                       _panel = null;
                     }),
                   ),
-                  const Spacer(),
-                  AnimatedOpacity(
-                    opacity: _collapsed ? 1 : 0,
-                    duration: const Duration(milliseconds: 160),
-                    child: IgnorePointer(
-                      ignoring: !_collapsed,
-                      child: GestureDetector(
-                        onTap: () => openSearch(context),
-                        child: SizedBox(
-                          width: 38,
-                          height: 38,
-                          child: Icon(Ionicons.search, size: 21, color: c.icon),
+                  Expanded(
+                    child: Align(
+                      alignment: Alignment.centerRight,
+                      child: _tab == 0
+                          ? const SizedBox.shrink()
+                          : FittedBox(
+                              fit: BoxFit.scaleDown,
+                              alignment: Alignment.centerRight,
+                              child: _tabTools(),
+                            ),
+                    ),
+                  ),
+                  ClipRect(
+                    child: AnimatedAlign(
+                      alignment: Alignment.centerLeft,
+                      widthFactor: _collapsed ? 1 : 0,
+                      duration: const Duration(milliseconds: 160),
+                      child: IgnorePointer(
+                        ignoring: !_collapsed,
+                        child: AnimatedOpacity(
+                          opacity: _collapsed ? 1 : 0,
+                          duration: const Duration(milliseconds: 160),
+                          child: GestureDetector(
+                            onTap: () => openSearch(context),
+                            child: SizedBox(
+                              width: 38,
+                              height: 38,
+                              child: Icon(Ionicons.search, size: 21, color: c.icon),
+                            ),
+                          ),
                         ),
                       ),
                     ),

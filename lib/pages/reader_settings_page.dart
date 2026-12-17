@@ -10,7 +10,6 @@ import '../configs/no_reader_anime.dart';
 import '../configs/reader_controller_type.dart';
 import '../configs/reader_direction.dart';
 import '../configs/reader_side_inset.dart';
-import '../configs/reader_slider_position.dart';
 import '../configs/reader_type.dart';
 import '../configs/reader_wheel.dart';
 import '../configs/show_viewed_mark.dart';
@@ -61,7 +60,6 @@ class _ReaderSettingsPageState extends State<ReaderSettingsPage> {
                 chooseReaderDirection),
             _row(Ionicons.game_controller_outline, purple, '控制器', currentReaderControllerTypeName(),
                 chooseReaderControllerType),
-            _row(Ionicons.options_outline, purple, '进度条位置', currentReaderSliderPositionName, chooseReaderSliderPosition),
             _row(Ionicons.albums_outline, green, '双页方向', twoPageDirectionName(currentTwoPageDirection),
                 chooseTwoPageDirection),
             _row(Ionicons.reorder_four_outline, green, 'WebToon 滚动方式', webToonScrollModeName(currentWebToonScrollMode),

@@ -162,13 +162,7 @@ class AlbumFeedState extends State<AlbumFeed> {
     final slivers = <Widget>[...widget.headerSlivers];
     if (_mode == ListMode.paged && !_first && _pages > 1) {
       slivers.add(SliverToBoxAdapter(
-        child: Padding(
-          padding: const EdgeInsets.fromLTRB(14, 0, 14, 8),
-          child: Align(
-            alignment: Alignment.centerRight,
-            child: CompactPager(page: _page, pages: _pages, onPage: _goPage),
-          ),
-        ),
+        child: Pager(page: _page, pages: _pages, onPage: _goPage, quiet: true),
       ));
     }
     if (_first && _loading) {

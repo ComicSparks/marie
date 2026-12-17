@@ -1,10 +1,6 @@
 import 'dart:async';
 import 'dart:io';
 
-import 'package:another_xlider/another_xlider.dart';
-import 'package:another_xlider/models/slider_step.dart';
-import 'package:another_xlider/models/tooltip/tooltip.dart';
-import 'package:another_xlider/models/trackbar.dart';
 import 'package:event/event.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
@@ -14,7 +10,6 @@ import 'package:marie/configs/image_upscale.dart';
 import 'package:marie/configs/reader_controller_type.dart';
 import 'package:marie/configs/reader_direction.dart';
 import 'package:marie/configs/reader_scroll_by_screen_percentage.dart';
-import 'package:marie/configs/reader_slider_position.dart';
 import 'package:marie/configs/reader_two_page_direction.dart';
 import 'package:marie/configs/reader_type.dart';
 import 'package:marie/configs/reader_side_inset.dart';
@@ -526,40 +521,7 @@ abstract class _ComicReaderState extends State<_ComicReader> {
   }
 
   Widget _buildFullScreenControllerStackItem() {
-    if (currentReaderSliderPosition == ReaderSliderPosition.bottom &&
-        !_fullScreen) {
-      return Container();
-    }
-    if (currentReaderSliderPosition == ReaderSliderPosition.right) {
-      return SafeArea(child: Align(
-        alignment: Alignment.bottomRight,
-        child: Material(
-          color: Colors.transparent,
-          child: Container(
-            padding:
-            const EdgeInsets.only(left: 10, right: 10, top: 4, bottom: 4),
-            margin: const EdgeInsets.only(bottom: 10),
-            decoration: const BoxDecoration(
-              borderRadius: BorderRadius.only(
-                topLeft: Radius.circular(10),
-                bottomLeft: Radius.circular(10),
-              ),
-              color: Color(0x88000000),
-            ),
-            child: GestureDetector(
-              onTap: () {
-                _onFullScreenChange(!_fullScreen);
-              },
-              child: Icon(
-                _fullScreen ? Icons.fullscreen_exit : Icons.fullscreen_outlined,
-                size: 30,
-                color: Colors.white,
-              ),
-            ),
-          ),
-        ),
-      ));
-    }
+    if (!_fullScreen) return Container();
     return SafeArea(child: Align(
       alignment: Alignment.bottomLeft,
       child: Material(
@@ -579,8 +541,8 @@ abstract class _ComicReaderState extends State<_ComicReader> {
             onTap: () {
               _onFullScreenChange(!_fullScreen);
             },
-            child: Icon(
-              _fullScreen ? Icons.fullscreen_exit : Icons.fullscreen_outlined,
+            child: const Icon(
+              Icons.fullscreen_exit,
               size: 30,
               color: Colors.white,
             ),
@@ -687,55 +649,13 @@ abstract class _ComicReaderState extends State<_ComicReader> {
   }
 
   Widget _buildBar(Widget child) {
-    switch (currentReaderSliderPosition) {
-      case ReaderSliderPosition.bottom:
-        return Column(
-          children: [
-            _buildAppBar(),
-            Expanded(child: child),
-            if (!_fullScreen) _buildBottomChrome(),
-          ],
-        );
-      case ReaderSliderPosition.right:
-        return Column(
-          children: [
-            _buildAppBar(),
-            Expanded(
-              child: Stack(
-                children: [
-                  child,
-                  _buildSliderRight(),
-                ],
-              ),
-            ),
-          ],
-        );
-      case ReaderSliderPosition.left:
-        return Column(
-          children: [
-            _buildAppBar(),
-            Expanded(
-              child: Stack(
-                children: [
-                  child,
-                  _buildSliderLeft(),
-                ],
-              ),
-            ),
-          ],
-        );
-    }
-  }
-
-  String get _modeLabel {
-    switch (widget.readerType) {
-      case ReaderType.gallery:
-        return t('單頁');
-      case ReaderType.twoPageGallery:
-        return t('雙頁');
-      default:
-        return t('下拉');
-    }
+    return Column(
+      children: [
+        _buildAppBar(),
+        Expanded(child: child),
+        if (!_fullScreen) _buildBottomChrome(),
+      ],
+    );
   }
 
   Widget _buildAppBar() {
@@ -768,8 +688,6 @@ abstract class _ComicReaderState extends State<_ComicReader> {
               style: TextStyle(fontSize: 13, fontWeight: FontWeight.w600, color: c.text),
             ),
           ),
-          const SizedBox(width: 10),
-          _ReaderPill(label: _modeLabel, active: true, onTap: _onMoreSetting),
         ],
       ),
     );
@@ -852,7 +770,7 @@ abstract class _ComicReaderState extends State<_ComicReader> {
     final total = widget.pagesResult.pages.length;
     final hasChapters = widget.chapters.length > 1 && widget.onOpenChapter != null;
     return Container(
-      color: c.bg,
+      color: Colors.transparent,
       child: SafeArea(
         top: false,
         child: Padding(
@@ -945,106 +863,6 @@ abstract class _ComicReaderState extends State<_ComicReader> {
           ),
         ),
       ),
-    );
-  }
-
-  Widget _buildSliderLeft() => _fullScreen
-      ? Container()
-      : Align(
-          alignment: Alignment.centerLeft,
-          child: Material(
-            color: Colors.transparent,
-            child: Container(
-              width: 35,
-              height: 300,
-              decoration: BoxDecoration(
-                color: context.c.readerPanel,
-                borderRadius: BorderRadius.only(
-                  topRight: Radius.circular(10),
-                  bottomRight: Radius.circular(10),
-                ),
-              ),
-              padding:
-                  const EdgeInsets.only(top: 10, bottom: 10, left: 6, right: 5),
-              child: Center(
-                child: _buildSliderWidget(Axis.vertical),
-              ),
-            ),
-          ),
-        );
-
-  Widget _buildSliderRight() => _fullScreen
-      ? Container()
-      : Align(
-          alignment: Alignment.centerRight,
-          child: Material(
-            color: Colors.transparent,
-            child: Container(
-              width: 35,
-              height: 300,
-              decoration: BoxDecoration(
-                color: context.c.readerPanel,
-                borderRadius: BorderRadius.only(
-                  topLeft: Radius.circular(10),
-                  bottomLeft: Radius.circular(10),
-                ),
-              ),
-              padding:
-                  const EdgeInsets.only(top: 10, bottom: 10, left: 5, right: 6),
-              child: Center(
-                child: _buildSliderWidget(Axis.vertical),
-              ),
-            ),
-          ),
-        );
-
-  Widget _buildSliderWidget(Axis axis) {
-    return FlutterSlider(
-      axis: axis,
-      values: [_slider.toDouble()],
-      min: 0,
-      max: (widget.pagesResult.pages.length - 1).toDouble(),
-      onDragging: (handlerIndex, lowerValue, upperValue) {
-        _slider = (lowerValue.toInt());
-      },
-      onDragCompleted: (handlerIndex, lowerValue, upperValue) {
-        _slider = (lowerValue.toInt());
-        if (_slider != _current) {
-          _needJumpTo(_slider, false);
-        }
-      },
-      trackBar: FlutterSliderTrackBar(
-        inactiveTrackBar: BoxDecoration(
-          borderRadius: BorderRadius.circular(20),
-          color: context.c.progressTrack,
-        ),
-        activeTrackBar: BoxDecoration(
-          borderRadius: BorderRadius.circular(4),
-          color: context.c.blue,
-        ),
-      ),
-      step: const FlutterSliderStep(
-        step: 1,
-        isPercentRange: false,
-      ),
-      tooltip: FlutterSliderTooltip(custom: (value) {
-        double a = value + 1;
-        return Container(
-          padding: const EdgeInsets.all(8),
-          decoration: ShapeDecoration(
-            color: Colors.black.withAlpha(0xCC),
-            shape: RoundedRectangleBorder(
-                borderRadius: BorderRadiusDirectional.circular(3)),
-          ),
-          child: Text(
-            '${a.toInt()}',
-            style: const TextStyle(
-              color: Colors.white,
-              fontSize: 18,
-            ),
-          ),
-        );
-      }),
     );
   }
 
@@ -1214,15 +1032,6 @@ class _SettingPanelState extends State<_SettingPanel> {
           },
         ),
         ...imageUpscaleTiles(context, setState, reader: true),
-        _chooseTile(
-          icon: Icons.straighten_sharp,
-          title: "进度条位置",
-          value: currentReaderSliderPositionName,
-          onTap: () async {
-            await chooseReaderSliderPosition(context);
-            setState(() {});
-          },
-        ),
         _switchTile(
           icon: Icons.access_time_filled_outlined,
           title: "阅读器无翻页动画",

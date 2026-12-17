@@ -7,12 +7,9 @@ import 'package:marie/src/rust/api/wax.dart' as rust;
 
 import '../basic/api.dart';
 import '../basic/nav.dart';
-import '../configs/is_pro.dart';
 import '../configs/list_mode.dart';
 import '../configs/login_state.dart';
-import '../configs/versions.dart';
 import '../i18n/i18n.dart';
-import '../screens/components/badge.dart';
 import '../screens/exports_screen.dart';
 import '../theme/colors.dart';
 import '../widgets/album_feed.dart';
@@ -21,10 +18,8 @@ import '../widgets/controls.dart';
 import '../widgets/floating_tab_bar.dart';
 import '../widgets/shelf_row.dart';
 import '../widgets/tabs.dart';
-import 'about_page.dart';
 import 'download_settings_page.dart';
 import 'favclass_page.dart';
-import 'me_page.dart';
 
 class ShelfPage extends StatefulWidget {
   const ShelfPage({super.key});
@@ -35,24 +30,6 @@ class ShelfPage extends StatefulWidget {
 
 class _ShelfPageState extends State<ShelfPage> {
   int _tab = 0;
-
-  @override
-  void initState() {
-    super.initState();
-    versionEvent.subscribe(_rebuild);
-    proEvent.subscribe(_rebuild);
-  }
-
-  @override
-  void dispose() {
-    versionEvent.unsubscribe(_rebuild);
-    proEvent.unsubscribe(_rebuild);
-    super.dispose();
-  }
-
-  void _rebuild(_) {
-    if (mounted) setState(() {});
-  }
 
   @override
   Widget build(BuildContext context) {
@@ -72,28 +49,12 @@ class _ShelfPageState extends State<ShelfPage> {
                     scrollDirection: Axis.horizontal,
                     padding: const EdgeInsets.only(top: 4, bottom: 10),
                     child: AnimatedTabs(
-                      labels: [t('我的書架'), t('離線下載'), t('瀏覽記錄'), t('我的')],
+                      labels: [t('我的書架'), t('離線下載'), t('瀏覽記錄')],
                       index: _tab,
-                      badges: updateBadgeVisible() ? const {3} : const {},
                       onChanged: (i) => setState(() => _tab = i),
                     ),
                   ),
                 ),
-                if (_tab == 3) ...[
-                  _HeaderIcon(
-                    icon: Ionicons.flash_outline,
-                    tooltip: t('發電'),
-                    onTap: () => openDonate(context),
-                  ),
-                  VersionBadged(
-                    child: _HeaderIcon(
-                      icon: Ionicons.information_circle_outline,
-                      tooltip: t('關於'),
-                      onTap: () => push(context, const AboutPage()),
-                    ),
-                  ),
-                  const SizedBox(width: 8),
-                ],
               ],
             ),
           ),
@@ -104,31 +65,10 @@ class _ShelfPageState extends State<ShelfPage> {
                 _FavoritesTab(bottomInset: bottom),
                 _DownloadsTab(bottomInset: bottom, active: _tab == 1),
                 _HistoryTab(bottomInset: bottom, active: _tab == 2),
-                MePage(bottomInset: bottom),
               ],
             ),
           ),
         ],
-      ),
-    );
-  }
-}
-
-class _HeaderIcon extends StatelessWidget {
-  final IconData icon;
-  final String tooltip;
-  final VoidCallback onTap;
-
-  const _HeaderIcon({required this.icon, required this.tooltip, required this.onTap});
-
-  @override
-  Widget build(BuildContext context) {
-    return Tooltip(
-      message: tooltip,
-      child: GestureDetector(
-        behavior: HitTestBehavior.opaque,
-        onTap: onTap,
-        child: SizedBox(width: 40, height: 40, child: Icon(icon, size: 22, color: context.c.icon)),
       ),
     );
   }

@@ -230,8 +230,8 @@ class Segmented<T> extends StatelessWidget {
 
 /// Settings / profile row: tinted 34×34 icon box, label, value and chevron.
 class RowCard extends StatelessWidget {
-  final IconData icon;
-  final Color color;
+  final IconData? icon;
+  final Color? color;
   final String label;
   final String? sub;
   final String? value;
@@ -243,8 +243,8 @@ class RowCard extends StatelessWidget {
 
   const RowCard({
     super.key,
-    required this.icon,
-    required this.color,
+    this.icon,
+    this.color,
     required this.label,
     this.sub,
     this.value,
@@ -266,17 +266,20 @@ class RowCard extends StatelessWidget {
         padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 8),
         child: Row(
           children: [
-            Container(
-              width: 34,
-              height: 34,
-              decoration: BoxDecoration(
-                color: color.withValues(alpha: 0x1A / 255),
-                borderRadius: BorderRadius.circular(9),
+            if (icon != null) ...[
+              Container(
+                width: 34,
+                height: 34,
+                decoration: BoxDecoration(
+                  color: (color ?? c.blue).withValues(alpha: 0x1A / 255),
+                  borderRadius: BorderRadius.circular(9),
+                ),
+                alignment: Alignment.center,
+                child: Icon(icon, size: 19, color: color ?? c.blue),
               ),
-              alignment: Alignment.center,
-              child: Icon(icon, size: 19, color: color),
-            ),
-            const SizedBox(width: 13),
+              const SizedBox(width: 13),
+            ] else
+              const SizedBox(width: 47),
             Expanded(
               child: Column(
                 crossAxisAlignment: CrossAxisAlignment.start,

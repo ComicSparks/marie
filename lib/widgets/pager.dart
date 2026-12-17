@@ -6,13 +6,15 @@ import '../i18n/i18n.dart';
 import '../theme/colors.dart';
 import 'tap.dart';
 
-/// Bottom pager pill: 「‹ 上一頁」 · p / n · 「下一頁 ›」.
+/// Pager pill: 「‹ 上一頁」 · p / n · 「下一頁 ›」.
+/// [quiet] keeps the same size for the header, with a lighter fill and no shadow.
 class Pager extends StatelessWidget {
   final int page;
   final int pages;
   final ValueChanged<int> onPage;
+  final bool quiet;
 
-  const Pager({super.key, required this.page, required this.pages, required this.onPage});
+  const Pager({super.key, required this.page, required this.pages, required this.onPage, this.quiet = false});
 
   @override
   Widget build(BuildContext context) {
@@ -26,7 +28,11 @@ class Pager extends StatelessWidget {
             child: Center(
               child: Text(
                 text,
-                style: TextStyle(fontSize: 13.5, fontWeight: FontWeight.w600, color: enabled ? c.text : c.iconMute),
+                style: TextStyle(
+                  fontSize: 13.5,
+                  fontWeight: quiet ? FontWeight.w500 : FontWeight.w600,
+                  color: enabled ? (quiet ? c.sub : c.text) : c.iconMute,
+                ),
               ),
             ),
           ),
@@ -35,10 +41,10 @@ class Pager extends StatelessWidget {
       height: 42,
       margin: const EdgeInsets.symmetric(horizontal: 14, vertical: 14),
       decoration: BoxDecoration(
-        color: c.card,
+        color: quiet ? Colors.transparent : c.card,
         borderRadius: BorderRadius.circular(999),
-        border: Border.all(color: c.hairline),
-        boxShadow: softShadow(0.06),
+        border: Border.all(color: quiet ? c.hairline.withValues(alpha: .55) : c.hairline),
+        boxShadow: quiet ? null : softShadow(0.06),
       ),
       child: Row(
         children: [
@@ -56,49 +62,19 @@ class Pager extends StatelessWidget {
                 TextSpan(children: [
                   TextSpan(
                     text: '$page',
-                    style: TextStyle(fontSize: 15, fontWeight: FontWeight.w700, color: c.blue),
+                    style: TextStyle(
+                      fontSize: 15,
+                      fontWeight: quiet ? FontWeight.w600 : FontWeight.w700,
+                      color: quiet ? c.sub : c.blue,
+                    ),
                   ),
-                  TextSpan(text: ' / $pages', style: TextStyle(fontSize: 13, color: c.sub)),
+                  TextSpan(text: ' / $pages', style: TextStyle(fontSize: 13, color: quiet ? c.mute : c.sub)),
                 ]),
               ),
             ),
           ),
           side('${t('下一頁')} ›', canNext, () => onPage(page + 1)),
         ],
-      ),
-    );
-  }
-}
-
-/// Compact 「第 p / n 頁」 chip in headers.
-class CompactPager extends StatelessWidget {
-  final int page;
-  final int pages;
-  final ValueChanged<int> onPage;
-
-  const CompactPager({super.key, required this.page, required this.pages, required this.onPage});
-
-  @override
-  Widget build(BuildContext context) {
-    final c = context.c;
-    return Tap(
-      radius: BorderRadius.circular(999),
-      color: c.card,
-      onTap: () async {
-        final p = await showJumpSheet(context, page: page, pages: pages);
-        if (p != null && p != page) onPage(p);
-      },
-      child: Container(
-        height: 26,
-        padding: const EdgeInsets.symmetric(horizontal: 11),
-        child: Row(
-          mainAxisSize: MainAxisSize.min,
-          children: [
-            Text(t('第 {p} / {n} 頁', {'p': page, 'n': pages}), style: TextStyle(fontSize: 12, color: c.sub)),
-            const SizedBox(width: 2),
-            Icon(Ionicons.chevron_down, size: 12, color: c.sub),
-          ],
-        ),
       ),
     );
   }

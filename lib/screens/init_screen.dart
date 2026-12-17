@@ -24,7 +24,6 @@ import '../configs/login_state.dart';
 import '../configs/reader_controller_type.dart';
 import '../configs/reader_direction.dart';
 import '../configs/reader_scroll_by_screen_percentage.dart';
-import '../configs/reader_slider_position.dart';
 import '../configs/reader_two_page_direction.dart';
 import '../configs/reader_type.dart';
 import '../configs/reader_side_inset.dart';
@@ -58,7 +57,6 @@ class _InitScreenState extends State<InitScreen> {
     await initViewLogClean();
     await initReaderControllerType();
     await initReaderDirection();
-    await initReaderSliderPosition();
     await initReaderType();
     await initWebToonScrollMode();
     await initReaderScrollByScreenPercentage();

@@ -7,10 +7,11 @@ import '../configs/themes.dart';
 import '../configs/versions.dart';
 import '../i18n/i18n.dart';
 import '../pages/home_page.dart';
+import '../pages/me_page.dart';
 import '../pages/shelf_page.dart';
 import '../widgets/floating_tab_bar.dart';
 
-/// Two-tab root (首頁 / 書架) with the official floating bar.
+/// Root tabs (首頁 / 書架 / 我的) with the official floating bar.
 class ShellScreen extends StatefulWidget {
   const ShellScreen({super.key});
 
@@ -60,6 +61,7 @@ class _ShellScreenState extends State<ShellScreen> {
               children: [
                 const HomePage(),
                 _loaded.contains(1) ? const ShelfPage() : const SizedBox.shrink(),
+                _loaded.contains(2) ? const MePage() : const SizedBox.shrink(),
               ],
             ),
           ),
@@ -74,10 +76,11 @@ class _ShellScreenState extends State<ShellScreen> {
                   _index = i;
                   _loaded.add(i);
                 }),
-                badges: updateBadgeVisible() ? const {1} : const {},
+                badges: updateBadgeVisible() ? const {2} : const {},
                 items: [
                   FloatingTabItem(t('首頁'), Ionicons.compass_outline, Ionicons.compass),
                   FloatingTabItem(t('書架'), Ionicons.library_outline, Ionicons.library),
+                  FloatingTabItem(t('我的'), Ionicons.person_outline, Ionicons.person),
                 ],
               ),
             ),

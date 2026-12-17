@@ -89,6 +89,8 @@ const Map<String, Map<String, String>> _extras = {
   '全屏': {'zh-CN': '全屏', 'en': 'Full', 'ja': '全画面'},
   '結束': {'zh-CN': '结束', 'en': 'Exit', 'ja': '終了'},
   '我的': {'zh-CN': '我的', 'en': 'Me', 'ja': 'マイ'},
+  '賬號和網絡': {'zh-CN': '账号和网络', 'en': 'Account and network', 'ja': 'アカウントと回線'},
+  '瀏覽器': {'zh-CN': '浏览器', 'en': 'Browser', 'ja': 'ブラウザ'},
   '發電': {'zh-CN': '发电', 'en': 'Support', 'ja': '支援'},
   '關於': {'zh-CN': '关于', 'en': 'About', 'ja': 'について'},
   '去發電': {'zh-CN': '去发电', 'en': 'Support Marie', 'ja': '支援する'},
