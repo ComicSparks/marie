@@ -480,34 +480,48 @@ class _DetailPageState extends State<DetailPage> {
           : null,
       child: _chapters.isEmpty
           ? Text(t('這個合集還沒有章節'), style: TextStyle(fontSize: 13, color: c.mute))
-          : Wrap(
-              spacing: 8,
-              runSpacing: 8,
-              children: [
-                for (var i = 0; i < _chapters.length && i < 6; i++) _chapterChip(i),
-              ],
+          : LayoutBuilder(
+              builder: (context, box) {
+                final columns = chapterGridColumns(box.maxWidth);
+                final chipWidth = chapterChipWidth(box.maxWidth, columns);
+                return Wrap(
+                  spacing: 8,
+                  runSpacing: 8,
+                  children: [
+                    for (var i = 0; i < _chapters.length && i < 6; i++) _chapterChip(i, chipWidth),
+                  ],
+                );
+              },
             ),
     );
   }
 
-  Widget _chapterChip(int i) {
+  String _chapterLabel(int i) {
+    final title = _chapters[i].title;
+    if (title.isEmpty) return t('第{n}話', {'n': i + 1});
+    return title;
+  }
+
+  Widget _chapterChip(int i, double width) {
     final c = context.c;
     final active = i == _resumeChapter;
     return GestureDetector(
       onTap: () => _read(chapterIndex: i),
       child: Container(
-        width: (MediaQuery.sizeOf(context).width - 32 - 16) / 3,
-        padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 9),
+        width: width,
+        height: 68,
+        padding: const EdgeInsets.symmetric(horizontal: 8),
+        alignment: Alignment.center,
         decoration: BoxDecoration(
           color: active ? c.selectedBg : c.card,
           borderRadius: BorderRadius.circular(8),
         ),
         child: Text(
-          _chapters[i].title.isNotEmpty ? _chapters[i].title : t('第{n}話', {'n': i + 1}),
-          maxLines: 1,
+          _chapterLabel(i),
+          maxLines: 3,
           overflow: TextOverflow.ellipsis,
           textAlign: TextAlign.center,
-          style: TextStyle(fontSize: 12.5, color: active ? c.blue : c.text),
+          style: TextStyle(fontSize: 12.5, height: 1.25, color: active ? c.blue : c.text),
         ),
       ),
     );
@@ -535,36 +549,46 @@ class _DetailPageState extends State<DetailPage> {
                   ]),
                 ),
                 Flexible(
-                  child: GridView.builder(
-                    shrinkWrap: true,
-                    padding: const EdgeInsets.fromLTRB(16, 0, 16, 16),
-                    gridDelegate: const SliverGridDelegateWithFixedCrossAxisCount(
-                      crossAxisCount: 3,
-                      mainAxisSpacing: 8,
-                      crossAxisSpacing: 8,
-                      childAspectRatio: 3,
-                    ),
-                    itemCount: _chapters.length,
-                    itemBuilder: (_, i) => GestureDetector(
-                      onTap: () {
-                        Navigator.of(ctx).pop();
-                        _read(chapterIndex: i);
-                      },
-                      child: Container(
-                        alignment: Alignment.center,
-                        padding: const EdgeInsets.symmetric(horizontal: 6),
-                        decoration: BoxDecoration(
-                          color: i == _resumeChapter ? c.selectedBg : c.card2,
-                          borderRadius: BorderRadius.circular(8),
+                  child: LayoutBuilder(
+                    builder: (context, box) {
+                      final columns = chapterGridColumns(box.maxWidth - 32);
+                      return GridView.builder(
+                        shrinkWrap: true,
+                        padding: const EdgeInsets.fromLTRB(16, 0, 16, 16),
+                        gridDelegate: SliverGridDelegateWithFixedCrossAxisCount(
+                          crossAxisCount: columns,
+                          mainAxisSpacing: 8,
+                          crossAxisSpacing: 8,
+                          mainAxisExtent: 68,
                         ),
-                        child: Text(
-                          _chapters[i].title.isNotEmpty ? _chapters[i].title : t('第{n}話', {'n': i + 1}),
-                          maxLines: 1,
-                          overflow: TextOverflow.ellipsis,
-                          style: TextStyle(fontSize: 12.5, color: i == _resumeChapter ? c.blue : c.text),
+                        itemCount: _chapters.length,
+                        itemBuilder: (_, i) => GestureDetector(
+                          onTap: () {
+                            Navigator.of(ctx).pop();
+                            _read(chapterIndex: i);
+                          },
+                          child: Container(
+                            alignment: Alignment.center,
+                            padding: const EdgeInsets.symmetric(horizontal: 8),
+                            decoration: BoxDecoration(
+                              color: i == _resumeChapter ? c.selectedBg : c.card2,
+                              borderRadius: BorderRadius.circular(8),
+                            ),
+                            child: Text(
+                              _chapterLabel(i),
+                              maxLines: 3,
+                              overflow: TextOverflow.ellipsis,
+                              textAlign: TextAlign.center,
+                              style: TextStyle(
+                                fontSize: 12.5,
+                                height: 1.25,
+                                color: i == _resumeChapter ? c.blue : c.text,
+                              ),
+                            ),
+                          ),
                         ),
-                      ),
-                    ),
+                      );
+                    },
                   ),
                 ),
               ],

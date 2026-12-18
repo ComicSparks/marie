@@ -32,6 +32,7 @@ import 'package:ionicons/ionicons.dart';
 import 'package:marie/i18n/i18n.dart';
 import 'package:marie/pages/comments_page.dart';
 import 'package:marie/theme/colors.dart';
+import 'package:marie/widgets/cards.dart';
 import 'package:marie/widgets/controls.dart';
 import 'package:marie/screens/components/images.dart';
 import 'package:marie/screens/components/reader_wheel.dart';
@@ -699,6 +700,12 @@ abstract class _ComicReaderState extends State<_ComicReader> {
     ));
   }
 
+  String _chapterLabel(int i) {
+    final title = widget.chapters[i].title;
+    if (title.isEmpty) return t('第{n}話', {'n': i + 1});
+    return title;
+  }
+
   void _openChapterSheet() {
     final chapters = widget.chapters;
     showModalBottomSheet(
@@ -722,37 +729,43 @@ abstract class _ComicReaderState extends State<_ComicReader> {
                   ]),
                 ),
                 Flexible(
-                  child: GridView.builder(
-                    shrinkWrap: true,
-                    padding: const EdgeInsets.fromLTRB(16, 0, 16, 16),
-                    gridDelegate: const SliverGridDelegateWithFixedCrossAxisCount(
-                      crossAxisCount: 3,
-                      mainAxisSpacing: 8,
-                      crossAxisSpacing: 8,
-                      mainAxisExtent: 38,
-                    ),
-                    itemCount: chapters.length,
-                    itemBuilder: (_, i) {
-                      final active = i == widget.chapterIndex;
-                      return GestureDetector(
-                        onTap: () {
-                          Navigator.of(ctx).pop();
-                          if (!active) widget.onOpenChapter?.call(i, _fullScreen);
-                        },
-                        child: Container(
-                          alignment: Alignment.center,
-                          padding: const EdgeInsets.symmetric(horizontal: 8),
-                          decoration: BoxDecoration(
-                            color: active ? c.softBlue : c.card2,
-                            borderRadius: BorderRadius.circular(10),
-                          ),
-                          child: Text(
-                            chapters[i].title.isNotEmpty ? chapters[i].title : t('第{n}話', {'n': i + 1}),
-                            maxLines: 1,
-                            overflow: TextOverflow.ellipsis,
-                            style: TextStyle(fontSize: 12.5, color: active ? c.blue : c.text),
-                          ),
+                  child: LayoutBuilder(
+                    builder: (context, box) {
+                      final columns = chapterGridColumns(box.maxWidth - 32);
+                      return GridView.builder(
+                        shrinkWrap: true,
+                        padding: const EdgeInsets.fromLTRB(16, 0, 16, 16),
+                        gridDelegate: SliverGridDelegateWithFixedCrossAxisCount(
+                          crossAxisCount: columns,
+                          mainAxisSpacing: 8,
+                          crossAxisSpacing: 8,
+                          mainAxisExtent: 68,
                         ),
+                        itemCount: chapters.length,
+                        itemBuilder: (_, i) {
+                          final active = i == widget.chapterIndex;
+                          return GestureDetector(
+                            onTap: () {
+                              Navigator.of(ctx).pop();
+                              if (!active) widget.onOpenChapter?.call(i, _fullScreen);
+                            },
+                            child: Container(
+                              alignment: Alignment.center,
+                              padding: const EdgeInsets.symmetric(horizontal: 8),
+                              decoration: BoxDecoration(
+                                color: active ? c.softBlue : c.card2,
+                                borderRadius: BorderRadius.circular(10),
+                              ),
+                              child: Text(
+                                _chapterLabel(i),
+                                maxLines: 3,
+                                overflow: TextOverflow.ellipsis,
+                                textAlign: TextAlign.center,
+                                style: TextStyle(fontSize: 12.5, height: 1.25, color: active ? c.blue : c.text),
+                              ),
+                            ),
+                          );
+                        },
                       );
                     },
                   ),

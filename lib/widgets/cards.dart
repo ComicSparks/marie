@@ -7,6 +7,19 @@ import '../theme/colors.dart';
 import 'net_image.dart';
 import 'tap.dart';
 
+/// Chapter chips: 2 columns on phones, more as the row gets wider.
+/// [contentWidth] is the width inside the horizontal padding.
+int chapterGridColumns(double contentWidth) {
+  const gap = 8.0;
+  const minWidth = 156.0;
+  if (contentWidth <= 0) return 2;
+  final cols = ((contentWidth + gap) / (minWidth + gap)).floor();
+  return cols < 2 ? 2 : cols;
+}
+
+double chapterChipWidth(double contentWidth, int columns) =>
+    (contentWidth - 8 * (columns - 1)) / columns;
+
 /// 合集 / 連載中 / 完結 chips.
 class SeriesTags extends StatelessWidget {
   final bool isSeries;
