@@ -105,7 +105,7 @@ const Map<String, Map<String, String>> _extras = {
     'ja': '支援すると続きを閲覧できます',
   },
   '推薦': {'zh-CN': '推荐', 'en': 'Recommended', 'ja': 'おすすめ'},
-  '超分辨率': {'zh-CN': '超分辨率', 'en': 'Upscaling', 'ja': '超解像'},
+  '圖片處理': {'zh-CN': '图片处理', 'en': 'Image processing', 'ja': '画像処理'},
   '更多閱讀設定': {'zh-CN': '更多阅读设置', 'en': 'More reader settings', 'ja': 'その他の閲覧設定'},
   '有新版本': {'zh-CN': '有新版本', 'en': 'Update available', 'ja': '新しいバージョン'},
   '已是最新版本': {'zh-CN': '已是最新版本', 'en': 'Up to date', 'ja': '最新です'},

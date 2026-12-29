@@ -115,8 +115,8 @@ class Methods {
 
   Future cleanAllCache() async {}
 
-  Future<CacheImageResult> cacheImage(String url, {bool ignoreFormat = false}) {
-    return rust.cacheImage(host: host, url: url, ignoreFormat: ignoreFormat);
+  Future<CacheImageResult> cacheImage(String url, {bool ignoreFormat = false, bool process = false}) {
+    return rust.cacheImage(host: host, url: url, ignoreFormat: ignoreFormat, process: process);
   }
 
   Future<ComicInfoResult> comicInfo(int id) {

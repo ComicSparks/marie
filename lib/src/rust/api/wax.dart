@@ -93,10 +93,12 @@ Future<CacheImageResult> cacheImage({
   required String host,
   required String url,
   required bool ignoreFormat,
+  required bool process,
 }) => RustLib.instance.api.crateApiWaxCacheImage(
   host: host,
   url: url,
   ignoreFormat: ignoreFormat,
+  process: process,
 );
 
 Future<void> autoClean({required PlatformInt64 expire}) =>

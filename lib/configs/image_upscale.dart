@@ -1,3 +1,4 @@
+import 'dart:async';
 import 'dart:ffi';
 import 'dart:io';
 
@@ -5,11 +6,17 @@ import 'package:flutter/material.dart';
 import 'package:marie/src/rust/api/upscale.dart';
 
 import '../basic/methods.dart';
+import '../pages/onnx_models_page.dart';
+import 'onnx_models.dart';
+
+/// 图片处理方式，三者互斥。
+enum ImageProcessEngine { none, upscale, onnx }
 
 enum ImageUpscaleMode { off, screenWidth, screenHeight, always }
 
 enum ImageUpscaleType { artcnn, acnet, anime4k, lanczos3, fsr1 }
 
+ImageProcessEngine _engine = ImageProcessEngine.none;
 ImageUpscaleMode _mode = ImageUpscaleMode.off;
 int _threshold = 50;
 ImageUpscaleType _type = ImageUpscaleType.anime4k;
@@ -46,15 +53,19 @@ Future<String> _load(String key, String fallback) async {
 }
 
 const _zh = {
-  'mode': '图片超分',
+  'process': '图片处理',
+  'engine_none': '无',
+  'engine_upscale': '超分',
+  'engine_hint': '超分和 ONNX 只能选一种。处理失败时会显示错误',
+  'mode': '处理条件',
   'off': '关闭',
   'screen_width': '屏幕宽度',
   'screen_height': '屏幕高度',
-  'always': '始终开启',
+  'always': '始终',
   'mode_hint': '屏幕宽度按窄边比较，屏幕高度按宽边比较，单位是物理像素',
   'threshold': '超分临界值',
   'below': '小于 {n}%',
-  'threshold_hint': '图片这一边小于屏幕参考边的这个百分比时才超分',
+  'threshold_hint': '图片这一边小于屏幕参考边的这个百分比时才处理',
   'type': '超分类型',
   'param': '类型参数',
   'factor': '超分倍数',
@@ -81,6 +92,13 @@ Future<void> initImageUpscale() async {
     (item) => item.name == modeName,
     orElse: () => ImageUpscaleMode.off,
   );
+  final engineName = await _load('imageProcessEngine', '');
+  // 旧版本没有这一项，按超分条件推出。
+  _engine = ImageProcessEngine.values.firstWhere(
+    (item) => item.name == engineName,
+    orElse: () => _mode == ImageUpscaleMode.off ? ImageProcessEngine.none : ImageProcessEngine.upscale,
+  );
+  await initOnnx();
   _threshold = (int.tryParse(await _load('imageUpscaleThreshold', '50')) ?? 50)
       .clamp(1, 100);
   final typeName = await _load('imageUpscaleType', 'anime4k');
@@ -135,13 +153,16 @@ void noteUpscaleView(BuildContext context) {
 }
 
 DynamicLibrary _upscaleLib() {
-  if (Platform.isAndroid) return DynamicLibrary.open('librust_lib_wax.so');
-  if (Platform.isWindows) return DynamicLibrary.open('rust_lib_wax.dll');
-  if (Platform.isLinux) return DynamicLibrary.open('librust_lib_wax.so');
+  if (Platform.isAndroid) return DynamicLibrary.open('librust_lib_marie.so');
+  if (Platform.isWindows) return DynamicLibrary.open('rust_lib_marie.dll');
+  if (Platform.isLinux) return DynamicLibrary.open('librust_lib_marie.so');
   return DynamicLibrary.process();
 }
 
-Future<void> _save(String key, String value) => methods.saveProperty(k: key, v: value);
+Future<void> _save(String key, String value) async {
+  await methods.saveProperty(k: key, v: value);
+  imageProcessChanged();
+}
 
 Future<void> _setType(ImageUpscaleType type) async {
   _type = type;
@@ -317,20 +338,132 @@ class _Action {
   const _Action(this.icon, this.title, this.value, this.detail, this.run);
 }
 
-List<_Action> _actions() {
-  final items = <_Action>[
-    _Action(Icons.photo_size_select_large, _t('mode'), _modeLabel(_mode), _t('mode_hint'), _chooseMode),
-  ];
-  if (_mode == ImageUpscaleMode.screenWidth || _mode == ImageUpscaleMode.screenHeight) {
-    items.add(_Action(
-      Icons.straighten,
-      _t('threshold'),
-      _t('below').replaceAll('{n}', '$_threshold'),
-      _t('threshold_hint'),
-      _chooseThreshold,
-    ));
+/// 不支持 ONNX 的系统上，保存过的 ONNX 按“无”处理。
+ImageProcessEngine get _activeEngine =>
+    _engine == ImageProcessEngine.onnx && !onnxSupported ? ImageProcessEngine.none : _engine;
+
+String _engineLabel(ImageProcessEngine engine) {
+  switch (engine) {
+    case ImageProcessEngine.none:
+      return _t('engine_none');
+    case ImageProcessEngine.upscale:
+      return _t('engine_upscale');
+    case ImageProcessEngine.onnx:
+      return 'ONNX';
   }
-  if (_mode != ImageUpscaleMode.off) {
+}
+
+List<_Action> _onnxActions() {
+  final model = onnxModel;
+  return [
+    _Action(Icons.auto_awesome, onnxText('model'), model?.name ?? onnxText('none'), null, _openOnnxModels),
+    if (model != null) ...[
+      _Action(Icons.tune, onnxText('params'), _onnxParamsLabel(model), onnxText('params_hint'), _openOnnxParams),
+      if (onnxGpu.isNotEmpty)
+        _Action(
+          Icons.memory,
+          onnxText('device'),
+          onnxDevice == 'gpu' ? 'GPU ($onnxGpu)' : 'CPU',
+          onnxDevice == 'gpu' ? onnxText('gpu_hint') : null,
+          _chooseOnnxDevice,
+        ),
+      _Action(
+        Icons.photo_size_select_large,
+        onnxText('condition'),
+        _modeLabel(_onnxModeValue),
+        _onnxModeValue == ImageUpscaleMode.always ? null : _t('mode_hint'),
+        _chooseOnnxMode,
+      ),
+      if (_onnxModeValue != ImageUpscaleMode.always)
+        _Action(
+          Icons.straighten,
+          onnxText('threshold'),
+          onnxText('below', {'n': '$onnxThreshold'}),
+          _t('threshold_hint'),
+          _chooseOnnxThreshold,
+        ),
+    ],
+  ];
+}
+
+String _onnxParamsLabel(OnnxModel model) => model.isUpscale
+    ? '${onnxText('factor')} ${(model.params['factor'] as num).toStringAsFixed(1)}×'
+    : '${onnxText('size')} ${model.params['size']}';
+
+ImageUpscaleMode get _onnxModeValue => ImageUpscaleMode.values.firstWhere(
+      (mode) => mode.name == onnxMode && mode != ImageUpscaleMode.off,
+      orElse: () => ImageUpscaleMode.always,
+    );
+
+Future<void> _openOnnxModels(BuildContext context) async {
+  await Navigator.of(context).push(MaterialPageRoute(builder: (context) => const OnnxModelsPage()));
+}
+
+Future<void> _openOnnxParams(BuildContext context) async {
+  final model = onnxModel;
+  if (model == null) return;
+  await Navigator.of(context).push(MaterialPageRoute(builder: (context) => OnnxParamsPage(model: model)));
+}
+
+Future<void> _chooseOnnxDevice(BuildContext context) async {
+  final picked = await _pick<String>(context, onnxText('device'), [
+    ('cpu', 'CPU', null),
+    ('gpu', 'GPU ($onnxGpu)', onnxText('gpu_hint')),
+  ]);
+  if (picked == null) return;
+  onnxDevice = picked;
+  await saveOnnxChoice();
+}
+
+Future<void> _chooseOnnxMode(BuildContext context) async {
+  final picked = await _pickMode(context, onnxText('condition'));
+  if (picked == null) return;
+  onnxMode = picked.name;
+  await saveOnnxChoice();
+}
+
+Future<void> _chooseOnnxThreshold(BuildContext context) async {
+  final picked = await _pickThreshold(context, onnxThreshold);
+  if (picked == null) return;
+  onnxThreshold = picked.clamp(1, 100);
+  await saveOnnxChoice();
+}
+
+Future<void> _chooseEngine(BuildContext context) async {
+  final picked = await _pick<ImageProcessEngine>(context, _t('process'), [
+    for (final engine in ImageProcessEngine.values)
+      if (engine != ImageProcessEngine.onnx || onnxSupported) (engine, _engineLabel(engine), null),
+  ]);
+  if (picked == null) return;
+  _engine = picked;
+  if (picked == ImageProcessEngine.upscale && _mode == ImageUpscaleMode.off) {
+    _mode = ImageUpscaleMode.screenWidth;
+    await _save('imageUpscaleMode', _mode.name);
+  }
+  await _save('imageProcessEngine', picked.name);
+  // 不用 ONNX 时把模型从内存里释放掉。
+  if (picked != ImageProcessEngine.onnx) unawaited(onnxCall('release').catchError((_) => null));
+}
+
+List<_Action> _actions() {
+  final engine = _activeEngine;
+  final items = <_Action>[
+    _Action(Icons.auto_fix_high, _t('process'), _engineLabel(engine), _t('engine_hint'), _chooseEngine),
+  ];
+  if (engine == ImageProcessEngine.onnx) items.addAll(_onnxActions());
+  if (engine == ImageProcessEngine.upscale) {
+    items.add(
+      _Action(Icons.photo_size_select_large, _t('mode'), _modeLabel(_mode), _t('mode_hint'), _chooseMode),
+    );
+    if (_mode == ImageUpscaleMode.screenWidth || _mode == ImageUpscaleMode.screenHeight) {
+      items.add(_Action(
+        Icons.straighten,
+        _t('threshold'),
+        _t('below').replaceAll('{n}', '$_threshold'),
+        _t('threshold_hint'),
+        _chooseThreshold,
+      ));
+    }
     items.add(_Action(Icons.auto_awesome, _t('type'), _typeLabel(_type), _typeDetail(_type), _chooseType));
     if (_hasParam) {
       items.add(_Action(Icons.tune, _t('param'), _paramLabel(), _paramDetail(), _chooseParam));
@@ -379,22 +512,26 @@ List<Widget> imageUpscaleTiles(
   ];
 }
 
+Future<ImageUpscaleMode?> _pickMode(BuildContext context, String title) => _pick<ImageUpscaleMode>(
+      context,
+      title,
+      [
+        for (final mode in ImageUpscaleMode.values)
+          if (mode != ImageUpscaleMode.off)
+            (mode, _modeLabel(mode), mode == ImageUpscaleMode.always ? null : _t('mode_hint')),
+      ],
+    );
+
 Future<void> _chooseMode(BuildContext context) async {
-  final picked = await _pick<ImageUpscaleMode>(
-    context,
-    _t('mode'),
-    ImageUpscaleMode.values
-        .map((mode) => (mode, _modeLabel(mode), mode == ImageUpscaleMode.off ? null : _t('mode_hint')))
-        .toList(),
-  );
+  final picked = await _pickMode(context, _t('mode'));
   if (picked == null) return;
   _mode = picked;
   await _save('imageUpscaleMode', picked.name);
 }
 
-Future<void> _chooseThreshold(BuildContext context) async {
-  var value = _threshold.toDouble();
-  final picked = await showDialog<int>(
+Future<int?> _pickThreshold(BuildContext context, int current) {
+  var value = current.toDouble();
+  return showDialog<int>(
     context: context,
     builder: (context) {
       return AlertDialog(
@@ -426,6 +563,10 @@ Future<void> _chooseThreshold(BuildContext context) async {
       );
     },
   );
+}
+
+Future<void> _chooseThreshold(BuildContext context) async {
+  final picked = await _pickThreshold(context, _threshold);
   if (picked == null) return;
   _threshold = picked.clamp(1, 100);
   await _save('imageUpscaleThreshold', '$_threshold');

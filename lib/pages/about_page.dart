@@ -1,6 +1,7 @@
 import 'package:flutter/material.dart';
 import 'package:ionicons/ionicons.dart';
 
+import '../configs/onnx_models.dart';
 import '../configs/versions.dart';
 import '../i18n/i18n.dart';
 import '../theme/colors.dart';
@@ -92,6 +93,13 @@ class _AboutPageState extends State<AboutPage> {
                 label: t('前往下載'),
                 value: latest,
                 onTap: openRelease,
+              ),
+            if (onnxNotice != null)
+              RowCard(
+                icon: Ionicons.color_wand_outline,
+                color: const Color(0xFF8B5CF6),
+                label: onnxNotice!,
+                chevron: false,
               ),
           ]),
           if (latest != null && info != null && info.isNotEmpty) ...[

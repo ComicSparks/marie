@@ -9,6 +9,7 @@ import '../configs/image_upscale.dart';
 import '../configs/no_reader_anime.dart';
 import '../configs/reader_controller_type.dart';
 import '../configs/reader_direction.dart';
+import '../configs/reader_image_gap.dart';
 import '../configs/reader_side_inset.dart';
 import '../configs/reader_type.dart';
 import '../configs/reader_wheel.dart';
@@ -69,7 +70,11 @@ class _ReaderSettingsPageState extends State<ReaderSettingsPage> {
             _row(Ionicons.document_text_outline, green, '全屏页码', fullScreenPageNumberPositionName,
                 chooseFullScreenPageNumberPosition),
           ]),
-          GroupLabel(t('超分辨率')),
+          GroupLabel('WebToon 图片间距'),
+          _TileCard(
+            builder: (setState) => [const ReaderImageGapSettings()],
+          ),
+          GroupLabel(t('圖片處理')),
           _TileCard(
             builder: (setState) => imageUpscaleTiles(context, setState, reader: false).skip(1).toList(),
           ),
