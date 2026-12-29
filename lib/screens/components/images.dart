@@ -1,3 +1,5 @@
+import 'dart:async';
+
 import 'package:flutter/foundation.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter_svg/flutter_svg.dart';
@@ -7,6 +9,7 @@ import 'dart:ui' as ui;
 import '../../basic/commons.dart';
 import '../../basic/methods.dart';
 import '../file_photo_view_screen.dart';
+import 'translate_overlay.dart';
 
 const coverWidth = 300;
 const coverHeight = 400;
@@ -14,9 +17,8 @@ const coverHeight = 400;
 class ComicImageProvider extends ImageProvider<ComicImageProvider> {
   final String url;
   final double scale;
-  final bool process;
 
-  ComicImageProvider({required this.url, this.scale = 1.0, this.process = false});
+  ComicImageProvider({required this.url, this.scale = 1.0});
 
   @override
   ImageStreamCompleter loadImage(ComicImageProvider key, ImageDecoderCallback decode) {
@@ -33,7 +35,7 @@ class ComicImageProvider extends ImageProvider<ComicImageProvider> {
 
   Future<ui.Codec> _loadAsync(ComicImageProvider key, ImageDecoderCallback decode) async {
     assert(key == this);
-    final lc = (await methods.cacheImage(url, process: process)).localPath;
+    final lc = (await methods.cacheImage(url)).localPath;
     final bytes = await File(lc).readAsBytes();
     if (bytes.isEmpty) {
       PaintingBinding.instance.imageCache.evict(key);
@@ -46,11 +48,11 @@ class ComicImageProvider extends ImageProvider<ComicImageProvider> {
   bool operator ==(Object other) {
     if (other.runtimeType != runtimeType) return false;
     final ComicImageProvider typedOther = other as ComicImageProvider;
-    return url == typedOther.url && scale == typedOther.scale && process == typedOther.process;
+    return url == typedOther.url && scale == typedOther.scale;
   }
 
   @override
-  int get hashCode => Object.hash(url, scale, process);
+  int get hashCode => Object.hash(url, scale);
 
   @override
   String toString() => '$runtimeType('
@@ -84,29 +86,111 @@ class ComicImage extends StatefulWidget {
   State<StatefulWidget> createState() => _ComicImageState();
 }
 
+typedef _Source = ({String path, int width, int height});
+
+/// 取过的图。处理设置变化时要重新取。
+final Map<String, Future<_Source>> _fetches = {};
+final Map<String, _Source> _sources = {};
+
 /// 图片处理设置变了，丢掉已经取到的路径和解码结果。
 void resetComicImages() {
-  _comicImageFetches.clear();
-  _comicImageData.clear();
+  _fetches.clear();
+  _sources.clear();
   PaintingBinding.instance.imageCache.clear();
 }
 
-final Map<String, Future<String>> _comicImageFetches = {};
-final Map<String, ({String path, int width, int height})> _comicImageData = {};
+Future<_Source> _fetch(String url, bool ignoreFormat, bool process, String reading) {
+  final key = '$ignoreFormat:$process:$url';
+  final running = _fetches[key];
+  if (running != null) return running;
+  late final Future<_Source> fetch;
+  fetch = () async {
+    // 让出一次，下面的判断才能看到自己。
+    await null;
+    try {
+      final cache = await methods.cacheImage(url, ignoreFormat: ignoreFormat, process: process, reading: reading);
+      final source = (path: cache.localPath, width: cache.width, height: cache.height);
+      if (identical(_fetches[key], fetch)) _sources[key] = source;
+      return source;
+    } finally {
+      // 成功的在 _sources 里。失败和取消的不留，下次重新取。
+      if (identical(_fetches[key], fetch)) _fetches.remove(key);
+    }
+  }();
+  _fetches[key] = fetch;
+  return fetch;
+}
+
+/// 一张图的加载过程：下载，需要时接着超分或加工，全部完成后才显示。
+class ComicImageLoader extends ChangeNotifier {
+  final String url;
+  final bool ignoreFormat;
+  final bool process;
+  final ReadingSession? session;
+
+  _Source? _source;
+  Object? _error;
+  bool _closed = false;
+
+  ComicImageLoader({required this.url, this.ignoreFormat = false, this.process = false, this.session}) {
+    _source = _sources['$ignoreFormat:$process:$url'];
+    if (_source == null) _start();
+  }
+
+  String? get path => _source?.path;
+  Object? get error => _error;
+
+  /// 原图尺寸，超分后也按它排版。
+  Size? get size => _source == null ? null : Size(_source!.width.toDouble(), _source!.height.toDouble());
+
+  void retry() {
+    _error = null;
+    _start();
+    notifyListeners();
+  }
+
+  Future<void> _start() async {
+    try {
+      _source = await fetchForReading(session, () => _fetch(url, ignoreFormat, process, session?.id ?? ''));
+    } catch (err) {
+      // 阅读已经结束，不算错误，也不会再显示。
+      if (isReadingEnded(err)) return;
+      debugPrint('image $url: $err');
+      _error = err;
+    }
+    if (!_closed) notifyListeners();
+  }
+
+  @override
+  void dispose() {
+    _closed = true;
+    super.dispose();
+  }
+}
+
+/// 阅读页的图片，上面叠加译文。
+Widget _translated(String url, bool ignoreFormat, BoxFit fit, Widget child) => TranslateLayer(
+      page: url,
+      fit: fit,
+      load: (reading) => methods.translateImage(url, ignoreFormat: ignoreFormat, reading: reading),
+      child: child,
+    );
 
 class _ComicImageState extends State<ComicImage>
     with AutomaticKeepAliveClientMixin {
-  late Future<String> _future;
-  String? _path;
+  ComicImageLoader? _loader;
+  ReadingSession? _session;
+  Size? _reported;
 
   @override
   bool get wantKeepAlive => true;
 
-  String get _cacheKey => '${widget.ignoreFormat}:${widget.process}:${widget.url}';
-
   @override
-  void initState() {
-    super.initState();
+  void didChangeDependencies() {
+    super.didChangeDependencies();
+    final session = widget.process ? ReadingScope.of(context) : null;
+    if (_loader != null && session == _session) return;
+    _session = session;
     _bind();
   }
 
@@ -120,73 +204,130 @@ class _ComicImageState extends State<ComicImage>
     }
   }
 
+  @override
+  void dispose() {
+    _loader?.dispose();
+    super.dispose();
+  }
+
   void _bind() {
-    final cached = _comicImageData[_cacheKey];
-    if (cached != null) {
-      _path = cached.path;
-      _future = Future.value(cached.path);
+    _reported = null;
+    _loader?.dispose();
+    final loader = _loader = ComicImageLoader(
+      url: widget.url,
+      ignoreFormat: widget.ignoreFormat,
+      process: widget.process,
+      session: _session,
+    )..addListener(_changed);
+    if (loader.size != null) {
       WidgetsBinding.instance.addPostFrameCallback((_) {
-        if (!mounted) return;
-        widget.onTrueSize?.call(
-          Size(cached.width.toDouble(), cached.height.toDouble()),
-        );
+        if (mounted) _reportSize();
       });
-      return;
     }
-    _path = null;
-    _future = _init();
   }
 
-  void _retry() {
-    setState(_bind);
+  void _changed() {
+    if (!mounted) return;
+    _reportSize();
+    setState(() {});
   }
 
-  Future<String> _init() {
-    final key = _cacheKey;
-    final fetch = _comicImageFetches.putIfAbsent(key, () async {
-      final cache = await methods.cacheImage(
-        widget.url,
-        ignoreFormat: widget.ignoreFormat,
-        process: widget.process,
-      );
-      final saved = (
-        path: cache.localPath,
-        width: cache.width,
-        height: cache.height,
-      );
-      _comicImageData[key] = saved;
-      return saved.path;
-    });
-    return fetch.then((path) {
-      final cached = _comicImageData[key];
-      _path = path;
-      if (cached != null) {
-        widget.onTrueSize?.call(
-          Size(cached.width.toDouble(), cached.height.toDouble()),
-        );
-      }
-      return path;
-    }, onError: (Object error, StackTrace stack) {
-      // 失败的不留着，重试时重新取。
-      if (identical(_comicImageFetches[key], fetch)) _comicImageFetches.remove(key);
-      return Future<String>.error(error, stack);
-    });
+  void _reportSize() {
+    final size = _loader?.size;
+    if (size == null || size == _reported) return;
+    _reported = size;
+    widget.onTrueSize?.call(size);
   }
 
   @override
   Widget build(BuildContext context) {
     super.build(context);
-    final path = _path ?? _comicImageData[_cacheKey]?.path;
-    if (path != null) {
-      return buildFile(
-        path,
-        widget.width,
-        widget.height,
-        addLongPressMenus: widget.addLongPressMenus,
+    final loader = _loader!;
+    final error = loader.error;
+    final path = loader.path;
+    if (path == null) {
+      if (error != null) {
+        return buildError(widget.width, widget.height, error: error, onRetry: loader.retry);
+      }
+      return buildLoading(widget.width, widget.height);
+    }
+    final image = buildFile(
+      path,
+      widget.width,
+      widget.height,
+      addLongPressMenus: widget.addLongPressMenus,
+    );
+    if (!widget.process) return image;
+    return _translated(widget.url, widget.ignoreFormat, BoxFit.cover, image);
+  }
+}
+
+/// 翻页阅读器里的一页，大小由外层决定。
+class ReaderPageImage extends StatefulWidget {
+  final String url;
+
+  const ReaderPageImage({required this.url, super.key});
+
+  @override
+  State<ReaderPageImage> createState() => _ReaderPageImageState();
+}
+
+class _ReaderPageImageState extends State<ReaderPageImage> {
+  ComicImageLoader? _loader;
+  ReadingSession? _session;
+
+  @override
+  void didChangeDependencies() {
+    super.didChangeDependencies();
+    final session = ReadingScope.of(context);
+    if (_loader != null && session == _session) return;
+    _session = session;
+    _bind();
+  }
+
+  @override
+  void didUpdateWidget(covariant ReaderPageImage oldWidget) {
+    super.didUpdateWidget(oldWidget);
+    if (oldWidget.url != widget.url) _bind();
+  }
+
+  @override
+  void dispose() {
+    _loader?.dispose();
+    super.dispose();
+  }
+
+  void _bind() {
+    _loader?.dispose();
+    _loader = ComicImageLoader(url: widget.url, process: true, session: _session)
+      ..addListener(() {
+        if (mounted) setState(() {});
+      });
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final loader = _loader!;
+    final path = loader.path;
+    if (path == null) {
+      final error = loader.error;
+      if (error != null) return buildError(null, null, error: error, onRetry: loader.retry);
+      return LayoutBuilder(
+        builder: (context, constraints) => buildLoading(constraints.maxWidth, constraints.maxHeight),
       );
     }
-    return pathFutureImage(_future, widget.width, widget.height,
-        addLongPressMenus: widget.addLongPressMenus, onRetry: _retry);
+    return _translated(
+      widget.url,
+      false,
+      BoxFit.contain,
+      Image(
+        image: FileImage(File(path)),
+        fit: BoxFit.contain,
+        filterQuality: FilterQuality.high,
+        gaplessPlayback: true,
+        errorBuilder: (context, error, stack) => buildError(null, null, error: error),
+      ),
+    );
   }
 }
 
@@ -326,50 +467,6 @@ Widget buildError(double? width, double? height, {Object? error, VoidCallback? o
   );
 }
 
-/// 失败后可以重试的图片。
-class RetryImage extends StatefulWidget {
-  final ImageProvider image;
-  final double? width;
-  final double? height;
-  final BoxFit? fit;
-  final FilterQuality filterQuality;
-
-  const RetryImage({
-    required this.image,
-    this.width,
-    this.height,
-    this.fit,
-    this.filterQuality = FilterQuality.medium,
-    super.key,
-  });
-
-  @override
-  State<RetryImage> createState() => _RetryImageState();
-}
-
-class _RetryImageState extends State<RetryImage> {
-  int _round = 0;
-
-  Future<void> _retry() async {
-    await widget.image.evict();
-    if (mounted) setState(() => _round++);
-  }
-
-  @override
-  Widget build(BuildContext context) {
-    return Image(
-      key: ValueKey(_round),
-      image: widget.image,
-      width: widget.width,
-      height: widget.height,
-      fit: widget.fit,
-      filterQuality: widget.filterQuality,
-      errorBuilder: (context, error, stack) =>
-          buildError(widget.width, widget.height, error: error, onRetry: _retry),
-    );
-  }
-}
-
 Widget buildLoading(double? width, double? height) {
   double? size;
   if (width != null && height != null) {
@@ -396,6 +493,7 @@ Widget buildFile(String file, double? width, double? height,
     image: FileImage(File(file)),
     width: width,
     height: height,
+    gaplessPlayback: true,
     errorBuilder: (a, b, c) {
       print("$b");
       print("$c");

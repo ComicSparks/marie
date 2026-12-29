@@ -641,8 +641,8 @@ Future<T?> showChoiceSheet<T>(
                       Tap(
                         onTap: () => Navigator.of(ctx).pop(it.$1),
                         child: Container(
-                          height: 50,
-                          padding: const EdgeInsets.symmetric(horizontal: 20),
+                          constraints: const BoxConstraints(minHeight: 50),
+                          padding: const EdgeInsets.symmetric(horizontal: 20, vertical: 6),
                           child: Row(
                             children: [
                               Expanded(

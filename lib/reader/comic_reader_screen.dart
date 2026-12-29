@@ -7,6 +7,7 @@ import 'package:flutter/services.dart';
 import 'package:marie/src/rust/api/types.dart';
 import 'package:marie/basic/methods.dart';
 import 'package:marie/configs/image_upscale.dart';
+import 'package:marie/configs/onnx_models.dart';
 import 'package:marie/configs/reader_controller_type.dart';
 import 'package:marie/configs/reader_direction.dart';
 import 'package:marie/configs/reader_scroll_by_screen_percentage.dart';
@@ -37,6 +38,7 @@ import 'package:marie/widgets/cards.dart';
 import 'package:marie/widgets/controls.dart';
 import 'package:marie/screens/components/images.dart';
 import 'package:marie/screens/components/reader_wheel.dart';
+import 'package:marie/screens/components/translate_overlay.dart';
 import 'package:marie/configs/webtoon_scroll_mode.dart';
 
 class ComicReaderScreen extends StatefulWidget {
@@ -322,6 +324,10 @@ abstract class _ComicReaderState extends State<_ComicReader> {
   late bool _fullScreen;
   late int _current;
   late int _slider;
+  late final _reading = ReadingSession(
+    [for (final page in widget.pagesResult.pages) page.url],
+    current: widget.startIndex,
+  );
 
   Future _onFullScreenChange(bool fullScreen) async {
     setState(() {
@@ -333,6 +339,7 @@ abstract class _ComicReaderState extends State<_ComicReader> {
 
   void _onCurrentChange(int index) {
     if (index != _current) {
+      _reading.current = index;
       setState(() {
         _current = index;
         _slider = index;
@@ -371,6 +378,7 @@ abstract class _ComicReaderState extends State<_ComicReader> {
 
   @override
   void dispose() {
+    _reading.close();
     readerSideInsetListenable.removeListener(_onSideInsetChanged);
     readerImageGapListenable.removeListener(_onSideInsetChanged);
     _readerControllerEvent.unsubscribe(_onPageControl);
@@ -426,11 +434,14 @@ abstract class _ComicReaderState extends State<_ComicReader> {
   @override
   Widget build(BuildContext context) {
     noteUpscaleView(context);
-    return Stack(
-      children: [
-        _buildControllerBody(),
-        IgnorePointer(child: _buildFullScreenPageFloating()),
-      ],
+    return ReadingScope(
+      session: _reading,
+      child: Stack(
+        children: [
+          _buildControllerBody(),
+          IgnorePointer(child: _buildFullScreenPageFloating()),
+        ],
+      ),
     );
   }
 
@@ -886,6 +897,7 @@ abstract class _ComicReaderState extends State<_ComicReader> {
   _onMoreSetting() async {
     final openedDirection = currentReaderDirection;
     final openedType = currentReaderType;
+    final openedProcess = imageProcessEpoch;
     await mbs.showMaterialModalBottomSheet(
       context: context,
       backgroundColor: context.c.card,
@@ -899,7 +911,8 @@ abstract class _ComicReaderState extends State<_ComicReader> {
     );
     if (!mounted) return;
     if (openedDirection != currentReaderDirection ||
-        openedType != currentReaderType) {
+        openedType != currentReaderType ||
+        openedProcess != imageProcessEpoch) {
       widget.reload(_current, _fullScreen);
       return;
     }
@@ -1649,10 +1662,6 @@ class _ComicReaderGalleryState extends _ComicReaderState {
       builder: (BuildContext context, int index) {
         final vertical =
             widget.readerDirection == ReaderDirection.topToBottom;
-        final provider = ComicImageProvider(
-          url: widget.pagesResult.pages[index].url,
-          process: true,
-        );
         return PhotoViewGalleryPageOptions.customChild(
           disableGestures: _disableGalleryGestures,
           child: readerMouseWheel(
@@ -1666,11 +1675,7 @@ class _ComicReaderGalleryState extends _ComicReaderState {
                     constraints,
                     verticalReader: vertical,
                   ),
-                  child: RetryImage(
-                    image: provider,
-                    fit: BoxFit.contain,
-                    filterQuality: FilterQuality.high,
-                  ),
+                  child: ReaderPageImage(url: widget.pagesResult.pages[index].url),
                 );
               },
             ),
@@ -2168,11 +2173,7 @@ class _ComicReaderTwoPageGalleryState extends _ComicReaderState {
     if (index < 0 || index >= widget.pagesResult.pages.length) {
       return const SizedBox.shrink();
     }
-    return RetryImage(
-      image: ComicImageProvider(url: widget.pagesResult.pages[index].url, process: true),
-      fit: BoxFit.contain,
-      filterQuality: FilterQuality.high,
-    );
+    return ReaderPageImage(url: widget.pagesResult.pages[index].url);
   }
 
   @override

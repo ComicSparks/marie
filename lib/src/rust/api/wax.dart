@@ -7,6 +7,8 @@ import '../frb_generated.dart';
 import 'package:flutter_rust_bridge/flutter_rust_bridge_for_generated.dart';
 import 'types.dart';
 
+// These functions are ignored because they are not marked as `pub`: `blocking`
+
 Future<String> defaultDataDir() =>
     RustLib.instance.api.crateApiWaxDefaultDataDir();
 
@@ -89,17 +91,38 @@ Future<ComicPagesResult> comicPages({
   required PlatformInt64 id,
 }) => RustLib.instance.api.crateApiWaxComicPages(host: host, id: id);
 
+/// 取图，需要时接着超分或加工，返回要显示的文件。
+/// 要很久，在单独的线程里执行，不占用读写设置用的线程池。
 Future<CacheImageResult> cacheImage({
   required String host,
   required String url,
   required bool ignoreFormat,
   required bool process,
+  required String reading,
 }) => RustLib.instance.api.crateApiWaxCacheImage(
   host: host,
   url: url,
   ignoreFormat: ignoreFormat,
   process: process,
+  reading: reading,
 );
+
+/// 翻译一页，返回叠加层用的 JSON。
+Future<String> translateImage({
+  required String host,
+  required String url,
+  required bool ignoreFormat,
+  required String reading,
+}) => RustLib.instance.api.crateApiWaxTranslateImage(
+  host: host,
+  url: url,
+  ignoreFormat: ignoreFormat,
+  reading: reading,
+);
+
+/// 关闭阅读器或切换章节时调用，放弃这个编号还在排队的加工和翻译。
+void endReading({required String reading}) =>
+    RustLib.instance.api.crateApiWaxEndReading(reading: reading);
 
 Future<void> autoClean({required PlatformInt64 expire}) =>
     RustLib.instance.api.crateApiWaxAutoClean(expire: expire);

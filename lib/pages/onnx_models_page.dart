@@ -5,11 +5,13 @@ import 'package:file_picker/file_picker.dart';
 import 'package:flutter/material.dart';
 import 'package:ionicons/ionicons.dart';
 
+import '../configs/image_upscale.dart';
 import '../configs/onnx_models.dart';
 import '../i18n/i18n.dart';
 import '../screens/components/images.dart';
 import '../theme/colors.dart';
 import '../widgets/controls.dart';
+import 'reader_settings_page.dart';
 
 const _purple = Color(0xFF8B5CF6);
 const _green = Color(0xFF10B981);
@@ -44,6 +46,96 @@ Future<String?> _input(BuildContext context, String title, String value, {String
   );
 }
 
+/// 输入或点选一个颜色，返回 `#RRGGBB`。
+Future<String?> _pickColor(BuildContext context, String title, Color initial) {
+  String hex(Color color) => '#${color.toARGB32().toRadixString(16).padLeft(8, '0').substring(2).toUpperCase()}';
+  final controller = TextEditingController(text: hex(initial));
+  var current = initial;
+  const presets = [
+    Colors.black,
+    Color(0xFF303030),
+    Color(0xFF9E9E9E),
+    Color(0xFFEEEEEE),
+    Colors.white,
+    Color(0xFFFFF8E1),
+    Color(0xFFF48FB1),
+    Color(0xFFEF5350),
+    Color(0xFFFFA726),
+    Color(0xFF66BB6A),
+    Color(0xFF42A5F5),
+    Color(0xFFAB47BC),
+  ];
+  return showDialog<String>(
+    context: context,
+    builder: (ctx) => StatefulBuilder(builder: (ctx, setState) {
+      final c = ctx.c;
+      return AlertDialog(
+        title: Text(title),
+        content: SingleChildScrollView(
+          child: Column(
+            mainAxisSize: MainAxisSize.min,
+            children: [
+              Container(
+                height: 44,
+                decoration: BoxDecoration(
+                  color: current,
+                  borderRadius: BorderRadius.circular(9),
+                  border: Border.all(color: c.hairline),
+                ),
+              ),
+              const SizedBox(height: 12),
+              TextField(
+                controller: controller,
+                decoration: const InputDecoration(hintText: '#RRGGBB'),
+                onChanged: (text) {
+                  final color = translateHexColor(text.trim());
+                  if (color != null) setState(() => current = color);
+                },
+              ),
+              const SizedBox(height: 12),
+              Wrap(
+                spacing: 8,
+                runSpacing: 8,
+                children: [
+                  for (final color in presets)
+                    GestureDetector(
+                      onTap: () => setState(() {
+                        current = color;
+                        controller.text = hex(color);
+                      }),
+                      child: Container(
+                        width: 32,
+                        height: 32,
+                        decoration: BoxDecoration(
+                          color: color,
+                          shape: BoxShape.circle,
+                          border: Border.all(
+                            color: hex(color) == hex(current) ? c.blue : c.hairline,
+                            width: hex(color) == hex(current) ? 2.5 : 1,
+                          ),
+                        ),
+                      ),
+                    ),
+                ],
+              ),
+            ],
+          ),
+        ),
+        actions: [
+          TextButton(
+            onPressed: () => Navigator.of(ctx).pop(),
+            child: Text(t('取消'), style: TextStyle(color: c.sub)),
+          ),
+          TextButton(
+            onPressed: () => Navigator.of(ctx).pop(hex(current).toLowerCase()),
+            child: Text(t('確定'), style: TextStyle(color: c.blue, fontWeight: FontWeight.w600)),
+          ),
+        ],
+      );
+    }),
+  );
+}
+
 /// 下载、导入和选择模型。
 class OnnxModelsPage extends StatefulWidget {
   const OnnxModelsPage({super.key});
@@ -57,6 +149,7 @@ class _OnnxModelsPageState extends State<OnnxModelsPage> {
   Object? _error;
   Timer? _timer;
   bool _importing = false;
+  final _switching = <String>{};
 
   @override
   void initState() {
@@ -70,21 +163,21 @@ class _OnnxModelsPageState extends State<OnnxModelsPage> {
     super.dispose();
   }
 
+  void _redraw() {
+    if (mounted) setState(() {});
+  }
+
   Future<void> _refresh() async {
     try {
+      await loadTranslateSettings();
       final state = await loadOnnxState();
-      // 还没选过模型时，刚装好的直接选中，不用再点一次。
-      final before = _state?.models.map((model) => model.id).toSet();
-      if (before != null && onnxModelId.isEmpty) {
-        final added = state.models.where((model) => !before.contains(model.id));
-        if (added.isNotEmpty) await selectOnnxModel(added.first);
-      }
       if (!mounted) return;
       setState(() {
         _state = state;
         _error = null;
       });
-      final running = state.catalog.any((item) => item.running);
+      final running = state.catalog.any((item) => item.running) ||
+          state.models.any((model) => model.testing || model.waiting);
       if (!running) {
         _timer?.cancel();
         _timer = null;
@@ -110,16 +203,16 @@ class _OnnxModelsPageState extends State<OnnxModelsPage> {
     return ok;
   }
 
-  Future<void> _import() async {
+  Future<void> _import({required bool translate}) async {
     final picked = await FilePicker.platform.pickFiles(
       type: FileType.any,
       allowMultiple: true,
-      dialogTitle: onnxText('import'),
+      dialogTitle: onnxText(translate ? 'import_translate' : 'import'),
     );
     final paths = [for (final file in picked?.files ?? const <PlatformFile>[]) if (file.path != null) file.path!];
     if (paths.isEmpty || !mounted) return;
     setState(() => _importing = true);
-    final ok = await _run('import', {'paths': paths, 'name': ''});
+    final ok = await _run(translate ? 'importTranslate' : 'import', {'paths': paths, 'name': ''});
     if (Platform.isAndroid || Platform.isIOS) {
       // 手机上选文件会先复制一份到缓存目录，模型很大，用完就删。
       await FilePicker.platform.clearTemporaryFiles();
@@ -131,7 +224,19 @@ class _OnnxModelsPageState extends State<OnnxModelsPage> {
 
   Future<void> _select(OnnxModel? model) async {
     await selectOnnxModel(model);
-    if (mounted) setState(() {});
+    if (model != null) {
+      await useOnnxProcessEngine();
+    } else {
+      await stopOnnxProcessEngine();
+    }
+    _redraw();
+  }
+
+  Future<void> _selectTranslate(OnnxModel model) async {
+    if (!await _ensureTranslateReady(mode: 'local', model: model.id)) return;
+    await saveTranslateSetting('imageTranslateMode', 'local');
+    await saveTranslateSetting('imageTranslateModel', model.id);
+    _redraw();
   }
 
   Future<void> _more(OnnxModel model) async {
@@ -139,7 +244,7 @@ class _OnnxModelsPageState extends State<OnnxModelsPage> {
       context,
       title: model.name,
       items: [
-        for (final key in const ['params', 'rename', 'delete']) (key, onnxText(key)),
+        for (final key in [if (model.isProcess) 'params', 'rename', 'delete']) (key, onnxText(key)),
       ],
     );
     if (!mounted) return;
@@ -157,18 +262,146 @@ class _OnnxModelsPageState extends State<OnnxModelsPage> {
           ok: onnxText('delete'),
           danger: true,
         );
-        if (ok && await _run('delete', {'id': model.id}) && model.id == onnxModelId) await _select(null);
+        if (!ok) return;
+        if (await _run('delete', {'id': model.id}) && model.id == onnxModelId) await _select(null);
+        if (model.id == imageTranslateModel) {
+          await saveTranslateSetting('imageTranslateModel', '');
+          _redraw();
+        }
     }
   }
 
+  Future<void> _chooseDevice(OnnxModel model) async {
+    final detail = onnxGpuDetail(model);
+    final gpu = await showChoiceSheet<bool>(
+      context,
+      title: onnxText('device'),
+      selected: model.gpu,
+      items: [
+        (false, onnxGpu.isEmpty ? 'CPU  ${onnxText('gpu_none')}' : 'CPU'),
+        if (onnxGpu.isNotEmpty) (true, 'GPU: $onnxGpu\n$detail'),
+      ],
+    );
+    if (gpu == null || gpu == model.gpu || !mounted) return;
+    setState(() => _switching.add(model.id));
+    final ok = await _run('device', {'id': model.id, 'gpu': gpu});
+    _switching.remove(model.id);
+    if (ok) imageProcessChanged();
+    _redraw();
+  }
+
   Future<void> _editPrefix() async {
+    final current = _state?.prefix ?? '';
+    final kind = onnxPrefixKind(current);
+    final choice = await showChoiceSheet<String>(
+      context,
+      title: onnxText('prefix'),
+      selected: kind,
+      items: [
+        ('mirror', '${onnxText('prefix_mirror')}  $onnxMirrorPrefix'),
+        ('source', '${onnxText('prefix_source')}  $onnxSourcePrefix'),
+        ('custom', kind == 'custom' ? '${onnxText('prefix_custom')}  $current' : onnxText('prefix_custom')),
+      ],
+    );
+    if (choice == null || !mounted) return;
+    if (choice == 'mirror') {
+      await _run('prefix', {'value': onnxMirrorPrefix});
+      return;
+    }
+    if (choice == 'source') {
+      await _run('prefix', {'value': onnxSourcePrefix});
+      return;
+    }
     final value = await _input(
       context,
-      onnxText('prefix'),
-      _state?.prefix ?? '',
+      onnxText('prefix_custom'),
+      kind == 'custom' ? current : '',
       hint: onnxText('prefix_hint'),
     );
     if (value != null) await _run('prefix', {'value': value});
+  }
+
+  Future<void> _pickSetting(String title, String current, List<(String, String)> options, String key) async {
+    final picked = await showChoiceSheet<String>(context, title: title, items: options, selected: current);
+    if (picked == null) return;
+    if (key == 'imageTranslateMode' && picked != 'local') {
+      if (!await _ensureTranslateReady(mode: picked, model: imageTranslateModel)) return;
+    }
+    await saveTranslateSetting(key, picked);
+    _redraw();
+  }
+
+  Future<void> _selectOnline(String mode) async {
+    if (!await _ensureTranslateReady(mode: mode, model: imageTranslateModel)) return;
+    await saveTranslateSetting('imageTranslateMode', mode);
+    _redraw();
+  }
+
+  Future<bool> _ensureTranslateReady({required String mode, required String model}) async {
+    final online = mode == 'online';
+    try {
+      await onnxCall('translateMissing', {
+        'source': imageTranslateSource,
+        'target': imageTranslateTarget,
+        'mode': mode,
+        'model': model,
+        'url': online && imageTranslateUrl.isEmpty ? 'https://local.check' : imageTranslateUrl,
+        'apiModel': online && imageTranslateApiModel.isEmpty ? 'check' : imageTranslateApiModel,
+        // 选方式时只检查下载。密钥可以选完再填，真正翻译时再检查。
+        'key': 'check',
+        'erase': imageTranslateErase,
+      });
+      return true;
+    } catch (err) {
+      if (!mounted) return false;
+      await showDialog<void>(
+        context: context,
+        builder: (ctx) => AlertDialog(
+          title: Text(onnxText('translate_need_title')),
+          content: Text(errorText(err)),
+          actions: [
+            TextButton(
+              onPressed: () => Navigator.of(ctx).pop(),
+              child: Text(t('確定'), style: TextStyle(color: ctx.c.blue, fontWeight: FontWeight.w600)),
+            ),
+          ],
+        ),
+      );
+      return false;
+    }
+  }
+
+  /// 选一个固定选项，或者自己选颜色。
+  Future<void> _pickColorSetting(
+    String key,
+    String title,
+    String customTitle,
+    String current,
+    List<(String, String)> options,
+    Color initial,
+  ) async {
+    final picked = await showChoiceSheet<String>(
+      context,
+      title: title,
+      items: options,
+      selected: current.startsWith('#') ? 'custom' : current,
+    );
+    if (picked == null || !mounted) return;
+    var value = picked;
+    if (picked == 'custom') {
+      final color = await _pickColor(context, customTitle, translateHexColor(current) ?? initial);
+      if (color == null) return;
+      value = color;
+    }
+    await saveTranslateSetting(key, value);
+    _redraw();
+  }
+
+  Future<void> _editText(String title, String key, String value) async {
+    final next = await _input(context, title, value);
+    if (next == null) return;
+    await saveTranslateSetting(key, next.trim());
+    _redraw();
   }
 
   @override
@@ -186,64 +419,238 @@ class _OnnxModelsPageState extends State<OnnxModelsPage> {
   }
 
   Widget _list(OnnxState state) {
+    final c = context.c;
+    final process = state.models.where((model) => model.isProcess).toList();
+    final translate = state.models.where((model) => model.isTranslate).toList();
+    final parts = state.models.where((model) => !model.isProcess && !model.isTranslate).toList();
     final catalog = state.catalog.where((item) => !item.installed).toList();
     return ListView(
       padding: EdgeInsets.fromLTRB(14, 4, 14, 24 + MediaQuery.paddingOf(context).bottom),
       children: [
-        GroupLabel(onnxText('installed')),
+        GroupLabel(onnxText('section_upscale')),
+        SettingsTileCard(builder: (_) => imageUpscaleSettingTiles(context, _redraw)),
+        GroupLabel(onnxText('section_process')),
         CardGroup(children: [
-          for (final model in state.models) _model(model),
-          RowCard(
-            icon: Ionicons.folder_open_outline,
-            color: _sky,
-            label: onnxText(_importing ? 'importing' : 'import'),
-            sub: onnxText('import_hint'),
-            trailing: _importing
-                ? const SizedBox(width: 18, height: 18, child: CircularProgressIndicator(strokeWidth: 2))
-                : null,
-            onTap: _importing ? null : _import,
+          _option(onnxText('process_none'), onnxModelId.isEmpty, () => _select(null)),
+          for (final model in process) _model(model),
+          for (final item in catalog)
+            if (onnxIsProcessKind(item.kind)) _catalog(item),
+          _importRow('import', 'import_hint', translate: false),
+        ]),
+        GroupLabel(onnxText('section_translate')),
+        CardGroup(children: [
+          _option(onnxText('translate_none'), !imageTranslate, () async {
+            await saveTranslateSetting('imageTranslateMode', 'local');
+            await saveTranslateSetting('imageTranslateModel', '');
+            _redraw();
+          }),
+          _online('online', 'mode_online'),
+          if (imageTranslateMode == 'online') ...[
+            _config('online_url', imageTranslateUrl.isEmpty ? onnxText('online_hint') : imageTranslateUrl,
+                'imageTranslateUrl', imageTranslateUrl),
+            _config('online_key', _mask(imageTranslateKey), 'imageTranslateKey', imageTranslateKey),
+            _config('online_model', imageTranslateApiModel, 'imageTranslateApiModel', imageTranslateApiModel),
+          ],
+          _online('deepl', 'mode_deepl'),
+          if (imageTranslateMode == 'deepl')
+            _config('deepl_key', _mask(imageTranslateDeepLKey), 'imageTranslateDeepLKey', imageTranslateDeepLKey),
+          _online('google', 'mode_google'),
+          if (imageTranslateMode == 'google')
+            _config('google_key', _mask(imageTranslateGoogleKey), 'imageTranslateGoogleKey', imageTranslateGoogleKey),
+          for (final model in translate) _model(model),
+          for (final model in parts) _model(model),
+          for (final item in catalog)
+            if (!onnxIsProcessKind(item.kind)) _catalog(item),
+          _importRow('import_translate', 'import_translate_hint', translate: true),
+        ]),
+        GroupLabel(onnxText('section_settings')),
+        CardGroup(children: [
+          _setting(Ionicons.link_outline, 'prefix', onnxPrefixCaption(state.prefix), _editPrefix),
+          _setting(
+            Ionicons.language_outline,
+            'source',
+            translateSourceLabel(imageTranslateSource),
+            () => _pickSetting(onnxText('source'), imageTranslateSource, [
+              ('auto', onnxText('source_auto')),
+              ('ja', onnxText('source_ja')),
+              ('zh', onnxText('source_zh')),
+              ('ko', onnxText('source_ko')),
+              ('en', onnxText('source_en')),
+            ], 'imageTranslateSource'),
+          ),
+          _setting(
+            Ionicons.text_outline,
+            'target',
+            translateTargetLabel(imageTranslateTarget),
+            () => _pickSetting(onnxText('target'), imageTranslateTarget, [
+              ('zh-CN', onnxText('target_zh_cn')),
+              ('zh-TW', onnxText('target_zh_tw')),
+              ('ja', onnxText('target_ja')),
+              ('ko', onnxText('target_ko')),
+              ('en', onnxText('target_en')),
+            ], 'imageTranslateTarget'),
+          ),
+          _setting(
+            Ionicons.cloud_outline,
+            'mode',
+            translateModeLabel(imageTranslateMode),
+            () => _pickSetting(onnxText('mode'), imageTranslateMode, [
+              ('local', onnxText('mode_local')),
+              ('online', onnxText('mode_online')),
+              ('deepl', onnxText('mode_deepl')),
+              ('google', onnxText('mode_google')),
+            ], 'imageTranslateMode'),
+          ),
+          _setting(
+            Ionicons.color_fill_outline,
+            'erase',
+            translateEraseLabel(imageTranslateErase),
+            () => _pickColorSetting(
+              'imageTranslateErase',
+              onnxText('erase'),
+              onnxText('erase_custom'),
+              imageTranslateErase,
+              [
+                ('none', onnxText('erase_none')),
+                ('white', onnxText('erase_white')),
+                ('black', onnxText('erase_black')),
+                ('whiteSoft', onnxText('erase_white_soft')),
+                ('custom', onnxText('erase_custom')),
+                ('lama', onnxText('erase_lama')),
+              ],
+              Colors.white,
+            ),
+          ),
+          _setting(
+            Ionicons.color_palette_outline,
+            'font_color',
+            translateColorLabel(imageTranslateColor),
+            () => _pickColorSetting(
+              'imageTranslateColor',
+              onnxText('font_color'),
+              onnxText('font_custom'),
+              imageTranslateColor,
+              [
+                ('black', onnxText('font_black')),
+                ('white', onnxText('font_white')),
+                ('custom', onnxText('font_custom')),
+              ],
+              Colors.black,
+            ),
           ),
         ]),
-        if (catalog.isNotEmpty) ...[
-          GroupLabel(onnxText('builtin')),
-          CardGroup(children: [for (final item in catalog) _catalog(item)]),
-        ],
-        const SizedBox(height: 18),
-        CardGroup(children: [
-          RowCard(
-            icon: Ionicons.link_outline,
-            color: _green,
-            label: onnxText('prefix'),
-            sub: state.prefix,
-            onTap: _editPrefix,
+        GroupLabel(onnxText('settings_note_title')),
+        Container(
+          padding: const EdgeInsets.fromLTRB(16, 14, 16, 4),
+          decoration: BoxDecoration(color: c.card, borderRadius: BorderRadius.circular(14)),
+          child: Column(
+            crossAxisAlignment: CrossAxisAlignment.stretch,
+            children: [
+              for (final note in const [
+                'note_mark',
+                'note_download',
+                'note_mode',
+                'note_erase',
+                'note_device',
+                'note_rename',
+              ]) ...[
+                Text(onnxText('${note}_title'),
+                    style: TextStyle(fontSize: 13, fontWeight: FontWeight.w600, color: c.text)),
+                const SizedBox(height: 4),
+                Text(onnxText(note), style: TextStyle(fontSize: 12.5, height: 1.5, color: c.sub)),
+                const SizedBox(height: 12),
+              ],
+            ],
           ),
-        ]),
+        ),
       ],
     );
   }
 
+  String _mask(String key) => key.isEmpty ? '' : '••••';
+
+  Widget _option(String label, bool selected, VoidCallback onTap) => RowCard(
+        icon: selected ? Ionicons.checkmark : Ionicons.ellipse_outline,
+        color: selected ? context.c.blue : context.c.iconMute,
+        label: label,
+        chevron: false,
+        onTap: onTap,
+      );
+
+  Widget _online(String mode, String title) =>
+      _option(onnxText(title), imageTranslateMode == mode, () => _selectOnline(mode));
+
+  /// 所选渠道的配置，缩进一格放在渠道下面。
+  Widget _config(String title, String sub, String key, String value) => RowCard(
+        label: onnxText(title),
+        sub: sub,
+        onTap: () => _editText(onnxText(title), key, value),
+      );
+
+  Widget _setting(IconData icon, String title, String sub, VoidCallback onTap) =>
+      RowCard(icon: icon, color: _green, label: onnxText(title), sub: sub, onTap: onTap);
+
+  Widget _importRow(String title, String hint, {required bool translate}) => RowCard(
+        icon: Ionicons.folder_open_outline,
+        color: _sky,
+        label: onnxText(_importing ? 'importing' : title),
+        sub: onnxText(hint),
+        trailing: _importing
+            ? const SizedBox(width: 18, height: 18, child: CircularProgressIndicator(strokeWidth: 2))
+            : null,
+        onTap: _importing ? null : () => _import(translate: translate),
+      );
+
   Widget _model(OnnxModel model) {
     final c = context.c;
-    final selected = model.id == onnxModelId;
+    final choice = model.isProcess || model.isTranslate;
+    final selected = (model.isProcess && model.id == onnxModelId) ||
+        (model.isTranslate && imageTranslateMode == 'local' && model.id == imageTranslateModel);
+    final testing = model.testing || model.waiting || _switching.contains(model.id);
     return RowCard(
-      icon: selected ? Ionicons.checkmark : Ionicons.cube_outline,
-      color: selected ? c.blue : _purple,
-      label: model.name,
+      icon: selected
+          ? Ionicons.checkmark
+          : choice
+              ? Ionicons.ellipse_outline
+              : Ionicons.cube_outline,
+      color: selected
+          ? c.blue
+          : choice
+              ? c.iconMute
+              : _purple,
+      label: onnxSlowName(model.id, model.kind, model.name),
       sub: [
-        onnxKind(model.kind),
-        if (model.isUpscale) '${model.native}×',
-        onnxSize(model.size),
-        if (model.license.isNotEmpty) onnxLicense(model.license),
-      ].join(' · '),
-      trailing: GestureDetector(
-        behavior: HitTestBehavior.opaque,
-        onTap: () => _more(model),
-        child: Padding(
-          padding: const EdgeInsets.all(10),
-          child: Icon(Ionicons.ellipsis_horizontal, size: 20, color: c.iconMute),
-        ),
+        [
+          onnxKind(model.kind),
+          if (model.isUpscale) '${model.native}×',
+          onnxSize(model.size),
+          if (model.license.isNotEmpty) onnxLicense(model.license),
+        ].join(' · '),
+        if (model.waiting && !model.testing) onnxText('device_waiting'),
+        if (model.testing || _switching.contains(model.id)) onnxText('device_testing'),
+      ].join('\n'),
+      trailing: Row(
+        mainAxisSize: MainAxisSize.min,
+        children: [
+          if (testing)
+            const SizedBox.square(dimension: 16, child: CircularProgressIndicator(strokeWidth: 2))
+          else if (model.hasDevice)
+            Pill(model.gpu ? 'GPU' : 'CPU', onTap: () => _chooseDevice(model)),
+          GestureDetector(
+            behavior: HitTestBehavior.opaque,
+            onTap: () => _more(model),
+            child: Padding(
+              padding: const EdgeInsets.all(10),
+              child: Icon(Ionicons.ellipsis_horizontal, size: 20, color: c.iconMute),
+            ),
+          ),
+        ],
       ),
-      onTap: () => _select(model),
+      onTap: model.isProcess
+          ? () => _select(model)
+          : model.isTranslate
+              ? () => _selectTranslate(model)
+              : null,
     );
   }
 
@@ -265,7 +672,7 @@ class _OnnxModelsPageState extends State<OnnxModelsPage> {
           RowCard(
             icon: Ionicons.cloud_download_outline,
             color: _purple,
-            label: item.name,
+            label: onnxSlowName(item.id, item.kind, item.name),
             sub: '${onnxKind(item.kind)} · ${onnxSize(item.size)} · ${onnxLicense(item.license)}\n${item.repo}',
             trailing: Pill(
               onnxText(action),
