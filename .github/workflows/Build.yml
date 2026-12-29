@@ -27,11 +27,11 @@ jobs:
           - target: windows
             host: windows-latest
           - target: macos
-            host: macos-15
+            host: macos-latest
           - target: linux
             host: ubuntu-latest
           - target: ios
-            host: macos-15
+            host: macos-latest
           - target: android
             host: ubuntu-latest
 
