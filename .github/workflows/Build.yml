@@ -148,10 +148,8 @@ jobs:
       - name: Build (windows)
         if: matrix.config.target == 'windows'
         run: |
-          cargo build --manifest-path rust/Cargo.toml --release --target x86_64-pc-windows-msvc
           flutter config --enable-windows-desktop
-          $env:CARGOKIT_VERBOSE = "1"
-          flutter build windows --release -v
+          flutter build windows --release
           Compress-Archive -Path build\windows\x64\runner\Release\* -DestinationPath build\build.zip
 
       - name: Build (macos)
