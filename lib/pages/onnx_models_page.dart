@@ -232,10 +232,10 @@ class _OnnxModelsPageState extends State<OnnxModelsPage> {
     _redraw();
   }
 
-  Future<void> _selectTranslate(OnnxModel model) async {
-    if (!await _ensureTranslateReady(mode: 'local', model: model.id)) return;
-    await saveTranslateSetting('imageTranslateMode', 'local');
-    await saveTranslateSetting('imageTranslateModel', model.id);
+  /// 选翻译接口，或者一个已安装的本地模型。组件没下载全时提示还缺哪些。
+  Future<void> _selectTranslate(String mode, String model) async {
+    if (!await _ensureTranslateReady(mode: mode, model: model)) return;
+    await saveTranslateChoice(mode, model);
     _redraw();
   }
 
@@ -324,16 +324,7 @@ class _OnnxModelsPageState extends State<OnnxModelsPage> {
   Future<void> _pickSetting(String title, String current, List<(String, String)> options, String key) async {
     final picked = await showChoiceSheet<String>(context, title: title, items: options, selected: current);
     if (picked == null) return;
-    if (key == 'imageTranslateMode' && picked != 'local') {
-      if (!await _ensureTranslateReady(mode: picked, model: imageTranslateModel)) return;
-    }
     await saveTranslateSetting(key, picked);
-    _redraw();
-  }
-
-  Future<void> _selectOnline(String mode) async {
-    if (!await _ensureTranslateReady(mode: mode, model: imageTranslateModel)) return;
-    await saveTranslateSetting('imageTranslateMode', mode);
     _redraw();
   }
 
@@ -422,7 +413,6 @@ class _OnnxModelsPageState extends State<OnnxModelsPage> {
     final c = context.c;
     final process = state.models.where((model) => model.isProcess).toList();
     final translate = state.models.where((model) => model.isTranslate).toList();
-    final parts = state.models.where((model) => !model.isProcess && !model.isTranslate).toList();
     final catalog = state.catalog.where((item) => !item.installed).toList();
     return ListView(
       padding: EdgeInsets.fromLTRB(14, 4, 14, 24 + MediaQuery.paddingOf(context).bottom),
@@ -440,28 +430,52 @@ class _OnnxModelsPageState extends State<OnnxModelsPage> {
         GroupLabel(onnxText('section_translate')),
         CardGroup(children: [
           _option(onnxText('translate_none'), !imageTranslate, () async {
-            await saveTranslateSetting('imageTranslateMode', 'local');
-            await saveTranslateSetting('imageTranslateModel', '');
+            await saveTranslateChoice('local', '');
             _redraw();
           }),
           _online('online', 'mode_online'),
-          if (imageTranslateMode == 'online') ...[
-            _config('online_url', imageTranslateUrl.isEmpty ? onnxText('online_hint') : imageTranslateUrl,
-                'imageTranslateUrl', imageTranslateUrl),
-            _config('online_key', _mask(imageTranslateKey), 'imageTranslateKey', imageTranslateKey),
-            _config('online_model', imageTranslateApiModel, 'imageTranslateApiModel', imageTranslateApiModel),
-          ],
           _online('deepl', 'mode_deepl'),
-          if (imageTranslateMode == 'deepl')
-            _config('deepl_key', _mask(imageTranslateDeepLKey), 'imageTranslateDeepLKey', imageTranslateDeepLKey),
           _online('google', 'mode_google'),
-          if (imageTranslateMode == 'google')
-            _config('google_key', _mask(imageTranslateGoogleKey), 'imageTranslateGoogleKey', imageTranslateGoogleKey),
+          for (final model in translate)
+            _option(
+              onnxSlowName(model.id, model.kind, model.name),
+              imageTranslateMode == 'local' && model.id == imageTranslateModel,
+              () => _selectTranslate('local', model.id),
+            ),
+        ]),
+        GroupLabel(onnxText('section_api')),
+        CardGroup(children: [
+          _config(Ionicons.link_outline, 'online_url', imageTranslateUrl.isEmpty ? onnxText('online_hint') : imageTranslateUrl,
+              'imageTranslateUrl', imageTranslateUrl, group: 'mode_online'),
+          _config(Ionicons.key_outline, 'online_key', _mask(imageTranslateKey), 'imageTranslateKey', imageTranslateKey,
+              group: 'mode_online'),
+          _config(Ionicons.cube_outline, 'online_model', imageTranslateApiModel, 'imageTranslateApiModel',
+              imageTranslateApiModel, group: 'mode_online'),
+          _config(Ionicons.key_outline, 'deepl_key', _mask(imageTranslateDeepLKey), 'imageTranslateDeepLKey',
+              imageTranslateDeepLKey),
+          _config(Ionicons.key_outline, 'google_key', _mask(imageTranslateGoogleKey), 'imageTranslateGoogleKey',
+              imageTranslateGoogleKey),
+        ]),
+        GroupLabel(onnxText('section_model')),
+        CardGroup(children: [
           for (final model in translate) _model(model),
-          for (final model in parts) _model(model),
           for (final item in catalog)
-            if (!onnxIsProcessKind(item.kind)) _catalog(item),
+            if (item.kind == 'nllb-translate') _catalog(item),
           _importRow('import_translate', 'import_translate_hint', translate: true),
+        ]),
+        GroupLabel(onnxText('section_parts')),
+        CardGroup(children: [
+          for (final model in state.models)
+            if (onnxIsTranslatePart(model.kind)) _model(model),
+          for (final item in catalog)
+            if (onnxIsTranslatePart(item.kind)) _catalog(item),
+        ]),
+        GroupLabel('${onnxText('section_font')} · ${onnxText('font_hint')}'),
+        CardGroup(children: [
+          for (final model in state.models)
+            if (model.kind == 'font') _model(model),
+          for (final item in catalog)
+            if (item.kind == 'font') _catalog(item),
         ]),
         GroupLabel(onnxText('section_settings')),
         CardGroup(children: [
@@ -489,17 +503,6 @@ class _OnnxModelsPageState extends State<OnnxModelsPage> {
               ('ko', onnxText('target_ko')),
               ('en', onnxText('target_en')),
             ], 'imageTranslateTarget'),
-          ),
-          _setting(
-            Ionicons.cloud_outline,
-            'mode',
-            translateModeLabel(imageTranslateMode),
-            () => _pickSetting(onnxText('mode'), imageTranslateMode, [
-              ('local', onnxText('mode_local')),
-              ('online', onnxText('mode_online')),
-              ('deepl', onnxText('mode_deepl')),
-              ('google', onnxText('mode_google')),
-            ], 'imageTranslateMode'),
           ),
           _setting(
             Ionicons.color_fill_outline,
@@ -578,11 +581,13 @@ class _OnnxModelsPageState extends State<OnnxModelsPage> {
       );
 
   Widget _online(String mode, String title) =>
-      _option(onnxText(title), imageTranslateMode == mode, () => _selectOnline(mode));
+      _option(onnxText(title), imageTranslateMode == mode, () => _selectTranslate(mode, imageTranslateModel));
 
-  /// 所选渠道的配置，缩进一格放在渠道下面。
-  Widget _config(String title, String sub, String key, String value) => RowCard(
-        label: onnxText(title),
+  /// 各接口的设置，不管选的是哪个都列出来。`group` 是接口名。
+  Widget _config(IconData icon, String title, String sub, String key, String value, {String? group}) => RowCard(
+        icon: icon,
+        color: _green,
+        label: group == null ? onnxText(title) : '${onnxText(group)} · ${onnxText(title)}',
         sub: sub,
         onTap: () => _editText(onnxText(title), key, value),
       );
@@ -601,11 +606,11 @@ class _OnnxModelsPageState extends State<OnnxModelsPage> {
         onTap: _importing ? null : () => _import(translate: translate),
       );
 
+  /// 已安装的一项。只有图片加工在这里选用，翻译模型在「翻译接口」里选。
   Widget _model(OnnxModel model) {
     final c = context.c;
-    final choice = model.isProcess || model.isTranslate;
-    final selected = (model.isProcess && model.id == onnxModelId) ||
-        (model.isTranslate && imageTranslateMode == 'local' && model.id == imageTranslateModel);
+    final choice = model.isProcess;
+    final selected = choice && model.id == onnxModelId;
     final testing = model.testing || model.waiting || _switching.contains(model.id);
     return RowCard(
       icon: selected
@@ -646,11 +651,7 @@ class _OnnxModelsPageState extends State<OnnxModelsPage> {
           ),
         ],
       ),
-      onTap: model.isProcess
-          ? () => _select(model)
-          : model.isTranslate
-              ? () => _selectTranslate(model)
-              : null,
+      onTap: choice ? () => _select(model) : null,
     );
   }
 

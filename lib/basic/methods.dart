@@ -115,6 +115,11 @@ class Methods {
 
   Future cleanAllCache() async {}
 
+  /// 一页最先显示的图：处理过的直接返回结果，否则只取原图，之后再用 `cacheImage` 处理。
+  Future<PageSource> pageSource(String url, {String reading = ''}) {
+    return rust.pageSource(host: host, url: url, ignoreFormat: false, reading: reading);
+  }
+
   /// 取图，`process` 为真时接着超分或加工，返回要显示的文件。
   Future<CacheImageResult> cacheImage(
     String url, {

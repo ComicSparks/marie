@@ -9,7 +9,7 @@ import 'dart:ui' as ui;
 import '../../basic/commons.dart';
 import '../../basic/methods.dart';
 import '../file_photo_view_screen.dart';
-import 'translate_overlay.dart';
+import 'reading_session.dart';
 
 const coverWidth = 300;
 const coverHeight = 400;
@@ -66,19 +66,15 @@ class ComicImage extends StatefulWidget {
   final String url;
   final double? width;
   final double? height;
-  final Function(Size size)? onTrueSize;
   final List<TextMenu>? addLongPressMenus;
   final bool ignoreFormat;
-  final bool process;
 
   const ComicImage({
     required this.url,
     this.width,
     this.height,
-    this.onTrueSize,
     this.addLongPressMenus,
     this.ignoreFormat = false,
-    this.process = false,
     Key? key,
   }) : super(key: key);
 
@@ -86,249 +82,99 @@ class ComicImage extends StatefulWidget {
   State<StatefulWidget> createState() => _ComicImageState();
 }
 
-typedef _Source = ({String path, int width, int height});
-
-/// 取过的图。处理设置变化时要重新取。
-final Map<String, Future<_Source>> _fetches = {};
-final Map<String, _Source> _sources = {};
-
-/// 图片处理设置变了，丢掉已经取到的路径和解码结果。
-void resetComicImages() {
-  _fetches.clear();
-  _sources.clear();
-  PaintingBinding.instance.imageCache.clear();
-}
-
-Future<_Source> _fetch(String url, bool ignoreFormat, bool process, String reading) {
-  final key = '$ignoreFormat:$process:$url';
-  final running = _fetches[key];
-  if (running != null) return running;
-  late final Future<_Source> fetch;
-  fetch = () async {
-    // 让出一次，下面的判断才能看到自己。
-    await null;
-    try {
-      final cache = await methods.cacheImage(url, ignoreFormat: ignoreFormat, process: process, reading: reading);
-      final source = (path: cache.localPath, width: cache.width, height: cache.height);
-      if (identical(_fetches[key], fetch)) _sources[key] = source;
-      return source;
-    } finally {
-      // 成功的在 _sources 里。失败和取消的不留，下次重新取。
-      if (identical(_fetches[key], fetch)) _fetches.remove(key);
-    }
-  }();
-  _fetches[key] = fetch;
-  return fetch;
-}
-
-/// 一张图的加载过程：下载，需要时接着超分或加工，全部完成后才显示。
-class ComicImageLoader extends ChangeNotifier {
-  final String url;
-  final bool ignoreFormat;
-  final bool process;
-  final ReadingSession? session;
-
-  _Source? _source;
-  Object? _error;
-  bool _closed = false;
-
-  ComicImageLoader({required this.url, this.ignoreFormat = false, this.process = false, this.session}) {
-    _source = _sources['$ignoreFormat:$process:$url'];
-    if (_source == null) _start();
-  }
-
-  String? get path => _source?.path;
-  Object? get error => _error;
-
-  /// 原图尺寸，超分后也按它排版。
-  Size? get size => _source == null ? null : Size(_source!.width.toDouble(), _source!.height.toDouble());
-
-  void retry() {
-    _error = null;
-    _start();
-    notifyListeners();
-  }
-
-  Future<void> _start() async {
-    try {
-      _source = await fetchForReading(session, () => _fetch(url, ignoreFormat, process, session?.id ?? ''));
-    } catch (err) {
-      // 阅读已经结束，不算错误，也不会再显示。
-      if (isReadingEnded(err)) return;
-      debugPrint('image $url: $err');
-      _error = err;
-    }
-    if (!_closed) notifyListeners();
-  }
-
-  @override
-  void dispose() {
-    _closed = true;
-    super.dispose();
-  }
-}
-
-/// 阅读页的图片，上面叠加译文。
-Widget _translated(String url, bool ignoreFormat, BoxFit fit, Widget child) => TranslateLayer(
-      page: url,
-      fit: fit,
-      load: (reading) => methods.translateImage(url, ignoreFormat: ignoreFormat, reading: reading),
-      child: child,
-    );
-
-class _ComicImageState extends State<ComicImage>
-    with AutomaticKeepAliveClientMixin {
-  ComicImageLoader? _loader;
-  ReadingSession? _session;
-  Size? _reported;
+class _ComicImageState extends State<ComicImage> with AutomaticKeepAliveClientMixin {
+  late Future<String> _path = _fetch();
 
   @override
   bool get wantKeepAlive => true;
 
-  @override
-  void didChangeDependencies() {
-    super.didChangeDependencies();
-    final session = widget.process ? ReadingScope.of(context) : null;
-    if (_loader != null && session == _session) return;
-    _session = session;
-    _bind();
-  }
+  Future<String> _fetch() async =>
+      (await methods.cacheImage(widget.url, ignoreFormat: widget.ignoreFormat)).localPath;
 
   @override
   void didUpdateWidget(covariant ComicImage oldWidget) {
     super.didUpdateWidget(oldWidget);
-    if (oldWidget.url != widget.url ||
-        oldWidget.ignoreFormat != widget.ignoreFormat ||
-        oldWidget.process != widget.process) {
-      _bind();
-    }
-  }
-
-  @override
-  void dispose() {
-    _loader?.dispose();
-    super.dispose();
-  }
-
-  void _bind() {
-    _reported = null;
-    _loader?.dispose();
-    final loader = _loader = ComicImageLoader(
-      url: widget.url,
-      ignoreFormat: widget.ignoreFormat,
-      process: widget.process,
-      session: _session,
-    )..addListener(_changed);
-    if (loader.size != null) {
-      WidgetsBinding.instance.addPostFrameCallback((_) {
-        if (mounted) _reportSize();
-      });
-    }
-  }
-
-  void _changed() {
-    if (!mounted) return;
-    _reportSize();
-    setState(() {});
-  }
-
-  void _reportSize() {
-    final size = _loader?.size;
-    if (size == null || size == _reported) return;
-    _reported = size;
-    widget.onTrueSize?.call(size);
+    if (oldWidget.url != widget.url || oldWidget.ignoreFormat != widget.ignoreFormat) _path = _fetch();
   }
 
   @override
   Widget build(BuildContext context) {
     super.build(context);
-    final loader = _loader!;
-    final error = loader.error;
-    final path = loader.path;
-    if (path == null) {
-      if (error != null) {
-        return buildError(widget.width, widget.height, error: error, onRetry: loader.retry);
-      }
-      return buildLoading(widget.width, widget.height);
-    }
-    final image = buildFile(
-      path,
+    return pathFutureImage(
+      _path,
       widget.width,
       widget.height,
       addLongPressMenus: widget.addLongPressMenus,
+      onRetry: () => setState(() => _path = _fetch()),
     );
-    if (!widget.process) return image;
-    return _translated(widget.url, widget.ignoreFormat, BoxFit.cover, image);
   }
+}
+
+/// 阅读器的一页怎么取，建立 `ReadingSession` 时使用。
+PageLoader comicPageLoader(String url) => PageLoader(
+      name: url,
+      first: (reading) async {
+        final page = await methods.pageSource(url, reading: reading);
+        return (
+          path: page.path,
+          size: page.width == 0 ? null : Size(page.width.toDouble(), page.height.toDouble()),
+          pending: page.pending,
+          overlay: page.overlay,
+        );
+      },
+      process: (reading) async => (await methods.cacheImage(url, process: true, reading: reading)).localPath,
+      translate: (reading) => methods.translateImage(url, reading: reading),
+      // 出错的原图不会写进缓存，重试时会重新下载。
+      clear: () async {},
+      image: (path) => FileImage(File(path)),
+    );
+
+/// 图片处理设置变了，丢掉已经取到的路径和解码结果。
+void resetComicImages() {
+  resetReadingImages();
+  PaintingBinding.instance.imageCache.clear();
+}
+
+/// 滚动阅读器里的一页，大小由阅读器给出。
+class ReaderListImage extends StatelessWidget {
+  final PageState page;
+  final double? width;
+  final double? height;
+
+  const ReaderListImage(this.page, {super.key, this.width, this.height});
+
+  @override
+  Widget build(BuildContext context) => ReaderPageView(
+        page: page,
+        fit: BoxFit.cover,
+        loading: (context) => buildLoading(width, height),
+        error: (context, error) => buildError(width, height, error: error, onRetry: page.retry),
+        image: (context, path) => buildFile(path, width, height),
+      );
 }
 
 /// 翻页阅读器里的一页，大小由外层决定。
-class ReaderPageImage extends StatefulWidget {
-  final String url;
+class ReaderPageImage extends StatelessWidget {
+  final PageState page;
 
-  const ReaderPageImage({required this.url, super.key});
-
-  @override
-  State<ReaderPageImage> createState() => _ReaderPageImageState();
-}
-
-class _ReaderPageImageState extends State<ReaderPageImage> {
-  ComicImageLoader? _loader;
-  ReadingSession? _session;
+  const ReaderPageImage(this.page, {super.key});
 
   @override
-  void didChangeDependencies() {
-    super.didChangeDependencies();
-    final session = ReadingScope.of(context);
-    if (_loader != null && session == _session) return;
-    _session = session;
-    _bind();
-  }
-
-  @override
-  void didUpdateWidget(covariant ReaderPageImage oldWidget) {
-    super.didUpdateWidget(oldWidget);
-    if (oldWidget.url != widget.url) _bind();
-  }
-
-  @override
-  void dispose() {
-    _loader?.dispose();
-    super.dispose();
-  }
-
-  void _bind() {
-    _loader?.dispose();
-    _loader = ComicImageLoader(url: widget.url, process: true, session: _session)
-      ..addListener(() {
-        if (mounted) setState(() {});
-      });
-  }
-
-  @override
-  Widget build(BuildContext context) {
-    final loader = _loader!;
-    final path = loader.path;
-    if (path == null) {
-      final error = loader.error;
-      if (error != null) return buildError(null, null, error: error, onRetry: loader.retry);
-      return LayoutBuilder(
-        builder: (context, constraints) => buildLoading(constraints.maxWidth, constraints.maxHeight),
-      );
-    }
-    return _translated(
-      widget.url,
-      false,
-      BoxFit.contain,
-      Image(
-        image: FileImage(File(path)),
+  Widget build(BuildContext context) => ReaderPageView(
+        page: page,
         fit: BoxFit.contain,
-        filterQuality: FilterQuality.high,
-        gaplessPlayback: true,
-        errorBuilder: (context, error, stack) => buildError(null, null, error: error),
-      ),
-    );
-  }
+        loading: (context) => LayoutBuilder(
+          builder: (context, constraints) => buildLoading(constraints.maxWidth, constraints.maxHeight),
+        ),
+        error: (context, error) => buildError(null, null, error: error, onRetry: page.retry),
+        image: (context, path) => Image(
+          image: FileImage(File(path)),
+          fit: BoxFit.contain,
+          filterQuality: FilterQuality.high,
+          gaplessPlayback: true,
+          errorBuilder: (context, error, stack) => buildError(null, null, error: error, onRetry: page.retry),
+        ),
+      );
 }
 
 class TextMenu {

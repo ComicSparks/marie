@@ -128,6 +128,9 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
   LoginUser dco_decode_login_user(dynamic raw);
 
   @protected
+  PageSource dco_decode_page_source(dynamic raw);
+
+  @protected
   ProInfoAf dco_decode_pro_info_af(dynamic raw);
 
   @protected
@@ -275,6 +278,9 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
 
   @protected
   LoginUser sse_decode_login_user(SseDeserializer deserializer);
+
+  @protected
+  PageSource sse_decode_page_source(SseDeserializer deserializer);
 
   @protected
   ProInfoAf sse_decode_pro_info_af(SseDeserializer deserializer);
@@ -473,6 +479,9 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
 
   @protected
   void sse_encode_login_user(LoginUser self, SseSerializer serializer);
+
+  @protected
+  void sse_encode_page_source(PageSource self, SseSerializer serializer);
 
   @protected
   void sse_encode_pro_info_af(ProInfoAf self, SseSerializer serializer);

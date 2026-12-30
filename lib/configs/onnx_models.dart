@@ -8,7 +8,7 @@ import 'package:marie/src/rust/api/upscale.dart' as rust;
 
 import '../basic/methods.dart';
 import '../screens/components/images.dart';
-import '../screens/components/translate_overlay.dart';
+import '../screens/components/reading_session.dart';
 
 // ---- 与应用相关的接口 ----
 
@@ -55,7 +55,12 @@ const _zh = {
   'kind_font': '字库',
   'section_upscale': '超分',
   'section_process': '图片加工',
-  'section_translate': '翻译',
+  'section_translate': '翻译接口',
+  'section_api': '接口设置',
+  'section_model': '翻译模型',
+  'section_parts': '翻译组件',
+  'section_font': '字库',
+  'font_hint': '不下载则使用系统字体',
   'section_settings': '设置',
   'installed': '已安装',
   'installed_empty': '还没有模型',
@@ -84,7 +89,6 @@ const _zh = {
   'target_ja': '日文',
   'target_ko': '韩文',
   'target_en': '英文',
-  'mode': '翻译方式',
   'mode_local': '本地模型（极慢，不推荐）',
   'mode_online': 'AI 接口',
   'mode_deepl': 'DeepL',
@@ -102,12 +106,13 @@ const _zh = {
   'font_black': '黑色',
   'font_white': '白色',
   'font_custom': '自定义颜色',
+  'upscaling': '超分中',
+  'processing': '图片处理中',
   'translating': '翻译中',
   'online_url': '接口地址',
   'online_key': '密钥',
   'online_model': '模型名',
   'online_hint': '按 OpenAI 兼容的对话接口发送整页文字',
-  'translate_model': '当前翻译模型',
   'rename': '重命名',
   'delete': '删除',
   'delete_ask': '删除“{name}”？',
@@ -144,9 +149,9 @@ const _zh = {
   'note_mark_title': '星号',
   'note_mark': '名称后面的 * 是当前设置下必须下载的项目。翻译模型本身不标星号。',
   'note_download_title': '下载',
-  'note_download': '翻译需要文字和气泡检测、文字识别。原文为自动时还要文字脚本识别和 hayai-ocr。原文为日文时，Manga-OCR 和 hayai-ocr 下载其中一个即可。原文为中文、韩文或英文时必须下载 hayai-ocr。选了 LaMa 才需要下载 LaMa。选了本地模型才需要下载或导入翻译模型。字库可以不下载，没有时用系统字体。组件没下载全时不能选择翻译，点击选择会提示还缺哪些。',
-  'note_mode_title': '翻译方式',
-  'note_mode': '本地模型极慢，不推荐。DeepL 和 Google 要填写密钥。AI 接口要填写地址、密钥和模型名。',
+  'note_download': '翻译需要文字和气泡检测、文字识别（hayai-ocr）。原文为自动时还要文字脚本识别。选了 LaMa 才需要下载 LaMa。选了本地模型才需要下载或导入翻译模型。字库可以不下载，没有时用系统字体。组件没下载全时不能选择翻译，点击选择会提示还缺哪些。',
+  'note_mode_title': '翻译接口',
+  'note_mode': '本地模型极慢，不推荐。DeepL 和 Google 要填写密钥。AI 接口要填写地址、密钥和模型名。这些内容都在「接口设置」里填写，没有选中的接口也可以先填好。',
   'note_erase_title': '去字',
   'note_erase': '译文叠加显示在图片上面，不修改图片，长按保存的图片没有译文。默认涂白色，再显示译文。也可以不去字，或涂半透明黑色、半透明白色、自定义颜色。LaMa 极慢，不推荐。字体颜色可以选黑色、白色或自定义颜色。',
   'note_device_title': '设备',
@@ -365,7 +370,7 @@ String onnxSize(int bytes) => '${(bytes / 1000000).toStringAsFixed(bytes < 10000
 String onnxKind(String kind) {
   if (kind == 'upscale') return onnxText('kind_upscale');
   if (kind == 'comic-text-and-bubble-detector') return onnxText('kind_detect');
-  if (kind == 'hayai-ocr' || kind == 'manga-ocr') return onnxText('kind_ocr');
+  if (kind == 'hayai-ocr') return onnxText('kind_ocr');
   if (kind == 'image-script-identification') return onnxText('kind_script');
   if (kind == 'lama-inpaint') return onnxText('kind_inpaint');
   if (kind == 'nllb-translate') return onnxText('kind_translate');
@@ -376,16 +381,15 @@ String onnxKind(String kind) {
 bool onnxIsProcessKind(String kind) =>
     kind == 'upscale' || kind == 'manga-colorization-v2' || kind == 'manga-light-colorizer';
 
-/// 变化时重新请求译文。
-final ValueNotifier<int> translateEpoch = ValueNotifier(0);
+/// 翻译流程里的组件：检测、识别、去字。翻译模型和字库另外列。
+bool onnxIsTranslatePart(String kind) =>
+    !onnxIsProcessKind(kind) && kind != 'nllb-translate' && kind != 'font';
 
 /// 变化时只重新绘制。
 final ValueNotifier<int> translateStyle = ValueNotifier(0);
 
-void translateChanged() {
-  clearTranslatedPages();
-  translateEpoch.value++;
-}
+/// 丢掉已有的译文，重新请求。磁盘里有缓存时不会再调用翻译接口。
+void translateChanged() => clearTranslatedPages();
 
 /// 阅读页是否要翻译。和超分、图片加工互不影响。
 bool get imageTranslateActive => _supported && imageTranslate;
@@ -470,10 +474,29 @@ String onnxSlowName(String id, String kind, String name) {
   return marked;
 }
 
+/// 各接口自己的设置。没有选中的接口改了不影响译文。
+const _apiSettings = {
+  'imageTranslateUrl': 'online',
+  'imageTranslateKey': 'online',
+  'imageTranslateApiModel': 'online',
+  'imageTranslateDeepLKey': 'deepl',
+  'imageTranslateGoogleKey': 'google',
+};
+
+/// 选翻译接口。`local` 加空的模型表示不翻译。
+Future<void> saveTranslateChoice(String mode, String model) async {
+  await _save('imageTranslateMode', mode);
+  await _save('imageTranslateModel', model);
+  await loadTranslateSettings();
+  if (_supported) await loadOnnxState();
+  translateChanged();
+}
+
 Future<void> saveTranslateSetting(String key, String value) async {
   final lama = imageTranslateErase == 'lama';
   await _save(key, value);
   await loadTranslateSettings();
+  if ((_apiSettings[key] ?? imageTranslateMode) != imageTranslateMode) return;
   if (_supported) await loadOnnxState();
   final style = key == 'imageTranslateColor' ||
       (key == 'imageTranslateErase' && !lama && imageTranslateErase != 'lama');
@@ -516,7 +539,6 @@ bool onnxTranslateRequired(String id) {
   if (id == 'lama-manga') return imageTranslateErase == 'lama';
   if (imageTranslateSource == 'auto' && id == 'image-script-identification') return true;
   if (id == 'hayai-ocr-v2.5-nova') return true;
-  if (id == 'manga-ocr') return imageTranslateSource == 'ja';
   return false;
 }
 

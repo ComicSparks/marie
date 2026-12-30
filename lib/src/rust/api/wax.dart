@@ -107,6 +107,19 @@ Future<CacheImageResult> cacheImage({
   reading: reading,
 );
 
+/// 一页最先显示的图：处理过的直接返回结果，否则只取原图，之后再用 `cache_image` 处理。
+Future<PageSource> pageSource({
+  required String host,
+  required String url,
+  required bool ignoreFormat,
+  required String reading,
+}) => RustLib.instance.api.crateApiWaxPageSource(
+  host: host,
+  url: url,
+  ignoreFormat: ignoreFormat,
+  reading: reading,
+);
+
 /// 翻译一页，返回叠加层用的 JSON。
 Future<String> translateImage({
   required String host,
@@ -120,7 +133,7 @@ Future<String> translateImage({
   reading: reading,
 );
 
-/// 关闭阅读器或切换章节时调用，放弃这个编号还在排队的加工和翻译。
+/// 关闭阅读器或切换章节时调用，放弃这个编号还在排队的加工和翻译。滚远时传一页的编号。
 void endReading({required String reading}) =>
     RustLib.instance.api.crateApiWaxEndReading(reading: reading);
 
