@@ -7,6 +7,7 @@ import 'package:ionicons/ionicons.dart';
 
 import '../configs/image_upscale.dart';
 import '../configs/onnx_models.dart';
+import '../configs/spark_translate.dart';
 import '../i18n/i18n.dart';
 import '../screens/components/images.dart';
 import '../theme/colors.dart';
@@ -155,6 +156,7 @@ class _OnnxModelsPageState extends State<OnnxModelsPage> {
   void initState() {
     super.initState();
     _refresh();
+    syncSparkServerUrl();
   }
 
   @override
@@ -170,6 +172,7 @@ class _OnnxModelsPageState extends State<OnnxModelsPage> {
   Future<void> _refresh() async {
     try {
       await loadTranslateSettings();
+      await syncSparkServerUrl();
       final state = await loadOnnxState();
       if (!mounted) return;
       setState(() {
@@ -436,6 +439,7 @@ class _OnnxModelsPageState extends State<OnnxModelsPage> {
           _online('online', 'mode_online'),
           _online('deepl', 'mode_deepl'),
           _online('google', 'mode_google'),
+          _online('spark', 'mode_spark'),
           for (final model in translate)
             _option(
               onnxSlowName(model.id, model.kind, model.name),
@@ -456,6 +460,7 @@ class _OnnxModelsPageState extends State<OnnxModelsPage> {
           _config(Ionicons.key_outline, 'google_key', _mask(imageTranslateGoogleKey), 'imageTranslateGoogleKey',
               imageTranslateGoogleKey),
         ]),
+        SparkTranslateSettings(onChanged: _redraw),
         GroupLabel(onnxText('section_model')),
         CardGroup(children: [
           for (final model in translate) _model(model),

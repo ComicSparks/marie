@@ -1184,32 +1184,34 @@ class _SettingPanelState extends State<_SettingPanel> {
               setState(() {});
             },
           ),
-          _sliderTile(
-            icon: Icons.stay_current_portrait,
-            title: "竖屏留白",
-            valueLabel: readerSideInsetValueLabel(readerSideInsetPortrait),
-            min: 0,
-            max: insetMax,
-            divisions: insetDivisions,
-            value: readerSideInsetPortrait.clamp(0, insetMax).toDouble(),
-            onChanged: (value) async {
-              await setReaderSideInsetPortrait(value.roundToDouble());
-              setState(() {});
-            },
-          ),
-          _sliderTile(
-            icon: Icons.stay_current_landscape,
-            title: "横屏留白",
-            valueLabel: readerSideInsetValueLabel(readerSideInsetLandscape),
-            min: 0,
-            max: insetMax,
-            divisions: insetDivisions,
-            value: readerSideInsetLandscape.clamp(0, insetMax).toDouble(),
-            onChanged: (value) async {
-              await setReaderSideInsetLandscape(value.roundToDouble());
-              setState(() {});
-            },
-          ),
+          if (readerSideInsetMode != ReaderSideInsetMode.none) ...[
+            _sliderTile(
+              icon: Icons.stay_current_portrait,
+              title: "竖屏留白",
+              valueLabel: readerSideInsetValueLabel(readerSideInsetPortrait),
+              min: 0,
+              max: insetMax,
+              divisions: insetDivisions,
+              value: readerSideInsetPortrait.clamp(0, insetMax).toDouble(),
+              onChanged: (value) async {
+                await setReaderSideInsetPortrait(value.roundToDouble());
+                setState(() {});
+              },
+            ),
+            _sliderTile(
+              icon: Icons.stay_current_landscape,
+              title: "横屏留白",
+              valueLabel: readerSideInsetValueLabel(readerSideInsetLandscape),
+              min: 0,
+              max: insetMax,
+              divisions: insetDivisions,
+              value: readerSideInsetLandscape.clamp(0, insetMax).toDouble(),
+              onChanged: (value) async {
+                await setReaderSideInsetLandscape(value.roundToDouble());
+                setState(() {});
+              },
+            ),
+          ],
           _chooseTile(
             icon: Icons.format_line_spacing,
             title: "图片间距方式",
