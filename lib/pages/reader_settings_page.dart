@@ -54,6 +54,10 @@ class _ReaderSettingsPageState extends State<ReaderSettingsPage> {
       body: ListView(
         padding: EdgeInsets.fromLTRB(14, 4, 14, 24 + MediaQuery.paddingOf(context).bottom),
         children: [
+          GroupLabel('图片处理 (AI上色)'),
+          _TileCard(
+            builder: (setState) => imageUpscaleTiles(context, setState, reader: false),
+          ),
           GroupLabel(t('閱讀')),
           CardGroup(children: [
             _row(Ionicons.book_outline, blue, '阅读模式', readerTypeName(currentReaderType, context), chooseReaderType),
@@ -73,10 +77,6 @@ class _ReaderSettingsPageState extends State<ReaderSettingsPage> {
           GroupLabel('WebToon 图片间距'),
           _TileCard(
             builder: (setState) => [const ReaderImageGapSettings()],
-          ),
-          GroupLabel(t('圖片處理')),
-          _TileCard(
-            builder: (setState) => imageUpscaleTiles(context, setState, reader: false).skip(1).toList(),
           ),
           GroupLabel(t('更多閱讀設定')),
           _TileCard(

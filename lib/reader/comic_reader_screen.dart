@@ -1120,6 +1120,7 @@ class _SettingPanelState extends State<_SettingPanel> {
     return ListView(
       padding: const EdgeInsets.all(15),
       children: [
+        ...imageUpscaleTiles(context, setState, reader: true),
         _chooseTile(
           icon: Icons.crop_sharp,
           title: "阅读方向",
@@ -1147,7 +1148,6 @@ class _SettingPanelState extends State<_SettingPanel> {
             setState(() {});
           },
         ),
-        ...imageUpscaleTiles(context, setState, reader: true),
         _switchTile(
           icon: Icons.access_time_filled_outlined,
           title: "阅读器无翻页动画",

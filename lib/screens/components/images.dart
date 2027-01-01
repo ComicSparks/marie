@@ -8,6 +8,8 @@ import 'dart:io';
 import 'dart:ui' as ui;
 import '../../basic/commons.dart';
 import '../../basic/methods.dart';
+import '../../configs/image_upscale.dart';
+import '../../configs/onnx_models.dart';
 import '../file_photo_view_screen.dart';
 import 'reading_session.dart';
 
@@ -122,7 +124,10 @@ PageLoader comicPageLoader(String url) => PageLoader(
           overlay: page.overlay,
         );
       },
-      process: (reading) async => (await methods.cacheImage(url, process: true, reading: reading)).localPath,
+      process: (reading) async {
+        if (imageOnnxProcessOn) await guardColorizeQuota();
+        return (await methods.cacheImage(url, process: true, reading: reading)).localPath;
+      },
       translate: (reading) => methods.translateImage(url, reading: reading),
       // 出错的原图不会写进缓存，重试时会重新下载。
       clear: () async {},

@@ -29,7 +29,7 @@ Future<String?> _input(BuildContext context, String title, String value, {String
         content: TextField(
           controller: controller,
           autofocus: true,
-          decoration: InputDecoration(helperText: hint, helperMaxLines: 3),
+          decoration: InputDecoration(helperText: hint, helperMaxLines: 4),
           onSubmitted: (text) => Navigator.of(ctx).pop(text),
         ),
         actions: [
@@ -150,6 +150,7 @@ class _OnnxModelsPageState extends State<OnnxModelsPage> {
   Object? _error;
   Timer? _timer;
   bool _importing = false;
+  String? _quota;
 
   @override
   void initState() {
@@ -173,9 +174,11 @@ class _OnnxModelsPageState extends State<OnnxModelsPage> {
       await loadTranslateSettings();
       await syncSparkServerUrl();
       final state = await loadOnnxState();
+      final quota = await loadColorizeQuotaCaption();
       if (!mounted) return;
       setState(() {
         _state = state;
+        _quota = quota;
         _error = null;
       });
       final running = state.catalog.any((item) => item.running);
@@ -190,6 +193,20 @@ class _OnnxModelsPageState extends State<OnnxModelsPage> {
       _timer = null;
       if (mounted) setState(() => _error = err);
     }
+  }
+
+  Future<void> _download(OnnxCatalogItem item) async {
+    var repo = '';
+    if (item.license.contains('NC')) {
+      final typed = await _input(context, onnxText('repo_ask'), '', hint: onnxText('repo_hint'));
+      if (typed == null || !mounted) return;
+      repo = typed.trim();
+      if (repo != item.repo) {
+        showToast(context, onnxText('repo_mismatch'));
+        return;
+      }
+    }
+    await _run('download', {'id': item.id, 'repo': repo});
   }
 
   Future<bool> _run(String cmd, [Map<String, dynamic> args = const {}]) async {
@@ -399,8 +416,6 @@ class _OnnxModelsPageState extends State<OnnxModelsPage> {
     return ListView(
       padding: EdgeInsets.fromLTRB(14, 4, 14, 24 + MediaQuery.paddingOf(context).bottom),
       children: [
-        GroupLabel(onnxText('section_upscale')),
-        SettingsTileCard(builder: (_) => imageUpscaleSettingTiles(context, _redraw)),
         GroupLabel(onnxText('section_process')),
         CardGroup(children: [
           _option(onnxText('process_none'), onnxModelId.isEmpty, () => _select(null)),
@@ -409,6 +424,11 @@ class _OnnxModelsPageState extends State<OnnxModelsPage> {
             if (onnxIsProcessKind(item.kind)) _catalog(item),
           _importRow('import', 'import_hint', translate: false),
         ]),
+        if (_quota != null)
+          Padding(
+            padding: const EdgeInsets.fromLTRB(4, 8, 4, 0),
+            child: Text(_quota!, style: TextStyle(fontSize: 12.5, color: c.sub)),
+          ),
         GroupLabel(onnxText('section_translate')),
         CardGroup(children: [
           _option(onnxText('translate_none'), !imageTranslate, () async {
@@ -527,6 +547,8 @@ class _OnnxModelsPageState extends State<OnnxModelsPage> {
             ),
           ),
         ]),
+        GroupLabel(onnxText('section_upscale')),
+        SettingsTileCard(builder: (_) => imageUpscaleSettingTiles(context, _redraw)),
         GroupLabel(onnxText('settings_note_title')),
         Container(
           padding: const EdgeInsets.fromLTRB(16, 14, 16, 4),
@@ -650,13 +672,15 @@ class _OnnxModelsPageState extends State<OnnxModelsPage> {
             icon: Ionicons.cloud_download_outline,
             color: _purple,
             label: onnxSlowName(item.id, item.kind, item.name),
-            sub: '${onnxKind(item.kind)} · ${onnxSize(item.size)} · ${onnxLicense(item.license)}\n${item.repo}',
+            sub: item.license.contains('NC')
+                ? '${onnxKind(item.kind)} · ${onnxSize(item.size)} · ${onnxLicense(item.license)}'
+                : '${onnxKind(item.kind)} · ${onnxSize(item.size)} · ${onnxLicense(item.license)}\n${item.repo}',
             trailing: Pill(
               onnxText(action),
               kind: item.running ? PillKind.normal : PillKind.primary,
               onTap: item.stopping
                   ? null
-                  : () => _run(item.running ? 'cancel' : 'download', {'id': item.id}),
+                  : () => item.running ? _run('cancel', {'id': item.id}) : _download(item),
             ),
           ),
           if (started)

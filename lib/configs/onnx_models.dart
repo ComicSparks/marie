@@ -145,7 +145,10 @@ const _zh = {
   'note_mark_title': '星号',
   'note_mark': '名称后面的 * 是当前设置下必须下载的项目。翻译模型本身不标星号。',
   'note_download_title': '下载',
-  'note_download': '翻译需要文字和气泡检测、hayai-ocr。翻译选了使用Ai点时要绑定 ai_key。原文为自动时还要文字脚本识别。选了 LaMa 才需要下载 LaMa。选了本地模型才需要下载或导入翻译模型。字库可以不下载，没有时用系统字体。组件没下载全时不能选择翻译，点击选择会提示还缺哪些。',
+  'note_download': '翻译需要文字和气泡检测、hayai-ocr。翻译选了使用Ai点时要绑定 ai_key。原文为自动时还要文字脚本识别。选了 LaMa 才需要下载 LaMa。选了本地模型才需要下载或导入翻译模型。字库可以不下载，没有时用系统字体。组件没下载全时不能选择翻译，点击选择会提示还缺哪些。App 不提供禁止商用的模型下载地址，请提供 Hugging Face 的完整仓库名或自行导入。',
+  'repo_ask': '输入仓库名',
+  'repo_hint': 'App 不提供禁止商用的模型下载地址，请提供 Hugging Face 的完整仓库名或自行导入',
+  'repo_mismatch': '仓库名不对',
   'note_mode_title': '翻译接口',
   'note_mode': '本地模型极慢，不推荐。DeepL 和 Google 要填写密钥。AI 接口要填写地址、密钥和模型名。这些内容都在「接口设置」里填写，没有选中的接口也可以先填好。',
   'note_erase_title': '去字',
@@ -154,6 +157,8 @@ const _zh = {
   'note_device': '推理使用当前系统的默认 ML 设备。设备不可用或不支持的部分会回退到 CPU。iOS 目前只用 CPU。',
   'note_rename_title': '重命名',
   'note_rename': '重命名只改列表里显示的名字。程序按固定编号识别模型，改名不会换掉正在使用的模型，也不会影响下载和翻译。',
+  'colorize_quota': '未发电每天只能上色 100 张',
+  'colorize_used': '今天已上色 {used} / {limit}',
 };
 
 /// 界面文字，`{名字}` 由 `args` 替换。
@@ -543,4 +548,31 @@ String onnxLicense(String license) {
   if (license.isEmpty) return '';
   final text = onnxText('license', {'name': license});
   return license.contains('NC') ? '$text（${onnxText('license_nc')}）' : text;
+}
+
+/// 当前是上色模型时，未发电且当天已满就不再请求上色。查询失败交给 Rust 拒绝。
+Future<void> guardColorizeQuota() async {
+  final model = onnxModel;
+  if (model == null || model.isUpscale) return;
+  try {
+    final quota = Map<String, dynamic>.from(await onnxCall('colorizeQuota'));
+    final used = (quota['used'] as num?)?.toInt() ?? 0;
+    final limit = (quota['limit'] as num?)?.toInt() ?? 100;
+    if (quota['pro'] != true && used >= limit) throw onnxText('colorize_quota');
+  } catch (err) {
+    if ('$err' == onnxText('colorize_quota')) rethrow;
+  }
+}
+
+/// 未发电时显示当天已用张数。发电用户不显示。
+Future<String?> loadColorizeQuotaCaption() async {
+  try {
+    final quota = Map<String, dynamic>.from(await onnxCall('colorizeQuota'));
+    if (quota['pro'] == true) return null;
+    final used = (quota['used'] as num?)?.toInt() ?? 0;
+    final limit = (quota['limit'] as num?)?.toInt() ?? 100;
+    return onnxText('colorize_used', {'used': '$used', 'limit': '$limit'});
+  } catch (_) {
+    return null;
+  }
 }
