@@ -150,7 +150,6 @@ class _OnnxModelsPageState extends State<OnnxModelsPage> {
   Object? _error;
   Timer? _timer;
   bool _importing = false;
-  final _switching = <String>{};
 
   @override
   void initState() {
@@ -179,8 +178,7 @@ class _OnnxModelsPageState extends State<OnnxModelsPage> {
         _state = state;
         _error = null;
       });
-      final running = state.catalog.any((item) => item.running) ||
-          state.models.any((model) => model.testing || model.waiting);
+      final running = state.catalog.any((item) => item.running);
       if (!running) {
         _timer?.cancel();
         _timer = null;
@@ -272,25 +270,6 @@ class _OnnxModelsPageState extends State<OnnxModelsPage> {
           _redraw();
         }
     }
-  }
-
-  Future<void> _chooseDevice(OnnxModel model) async {
-    final detail = onnxGpuDetail(model);
-    final gpu = await showChoiceSheet<bool>(
-      context,
-      title: onnxText('device'),
-      selected: model.gpu,
-      items: [
-        (false, onnxGpu.isEmpty ? 'CPU  ${onnxText('gpu_none')}' : 'CPU'),
-        if (onnxGpu.isNotEmpty) (true, 'GPU: $onnxGpu\n$detail'),
-      ],
-    );
-    if (gpu == null || gpu == model.gpu || !mounted) return;
-    setState(() => _switching.add(model.id));
-    final ok = await _run('device', {'id': model.id, 'gpu': gpu});
-    _switching.remove(model.id);
-    if (ok) imageProcessChanged();
-    _redraw();
   }
 
   Future<void> _editPrefix() async {
@@ -460,6 +439,7 @@ class _OnnxModelsPageState extends State<OnnxModelsPage> {
           _config(Ionicons.key_outline, 'google_key', _mask(imageTranslateGoogleKey), 'imageTranslateGoogleKey',
               imageTranslateGoogleKey),
         ]),
+        GroupLabel('Ai点'),
         SparkTranslateSettings(onChanged: _redraw),
         GroupLabel(onnxText('section_model')),
         CardGroup(children: [
@@ -616,7 +596,6 @@ class _OnnxModelsPageState extends State<OnnxModelsPage> {
     final c = context.c;
     final choice = model.isProcess;
     final selected = choice && model.id == onnxModelId;
-    final testing = model.testing || model.waiting || _switching.contains(model.id);
     return RowCard(
       icon: selected
           ? Ionicons.checkmark
@@ -630,22 +609,14 @@ class _OnnxModelsPageState extends State<OnnxModelsPage> {
               : _purple,
       label: onnxSlowName(model.id, model.kind, model.name),
       sub: [
-        [
-          onnxKind(model.kind),
-          if (model.isUpscale) '${model.native}×',
-          onnxSize(model.size),
-          if (model.license.isNotEmpty) onnxLicense(model.license),
-        ].join(' · '),
-        if (model.waiting && !model.testing) onnxText('device_waiting'),
-        if (model.testing || _switching.contains(model.id)) onnxText('device_testing'),
-      ].join('\n'),
+        onnxKind(model.kind),
+        if (model.isUpscale) '${model.native}×',
+        onnxSize(model.size),
+        if (model.license.isNotEmpty) onnxLicense(model.license),
+      ].join(' · '),
       trailing: Row(
         mainAxisSize: MainAxisSize.min,
         children: [
-          if (testing)
-            const SizedBox.square(dimension: 16, child: CircularProgressIndicator(strokeWidth: 2))
-          else if (model.hasDevice)
-            Pill(model.gpu ? 'GPU' : 'CPU', onTap: () => _chooseDevice(model)),
           GestureDetector(
             behavior: HitTestBehavior.opaque,
             onTap: () => _more(model),

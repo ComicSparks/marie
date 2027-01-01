@@ -54,6 +54,15 @@ import UIKit
         finish(documentsPath)
       } else if call.method == "iosGetApplicationSupportDir" {
         finish(applicationSupportsPath)
+      } else if call.method == "iosGetRefreshRates" {
+        let maxFps = UIScreen.main.maximumFramesPerSecond
+        var rates = ["60"]
+        if maxFps > 60 {
+          rates.append("\(maxFps)")
+        }
+        finish(rates)
+      } else if call.method == "iosSetRefreshRate" {
+        finish(nil)
       } else {
         finish(FlutterMethodNotImplemented)
       }

@@ -4,7 +4,10 @@ import 'dart:io';
 
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
+import 'package:ionicons/ionicons.dart';
 
+import '../theme/colors.dart';
+import '../widgets/controls.dart';
 import 'onnx_models.dart';
 
 const sparkServerIds = <String>[
@@ -264,59 +267,71 @@ class _SparkTranslateSettingsState extends State<SparkTranslateSettings> {
 
   @override
   Widget build(BuildContext context) {
+    final c = context.c;
     final ratio = _granted <= 0 ? 0.0 : (_balance / _granted).clamp(0.0, 1.0);
-    return Column(
-      crossAxisAlignment: CrossAxisAlignment.stretch,
-      children: [
-        ListTile(
-          title: const Text('Ai点翻译线路'),
-          subtitle: Text(_serverName),
-          onTap: _busy ? null : _chooseLine,
+    const green = Color(0xFF10B981);
+    return CardGroup(children: [
+      RowCard(
+        icon: Ionicons.git_network_outline,
+        color: green,
+        label: 'Ai点翻译线路',
+        sub: _serverName,
+        onTap: _busy ? null : _chooseLine,
+      ),
+      RowCard(
+        icon: Ionicons.key_outline,
+        color: green,
+        label: '输入 ai_key 或发电码',
+        sub: '成功后更换当前绑定',
+        onTap: _busy ? null : _bind,
+      ),
+      RowCard(
+        icon: Ionicons.card_outline,
+        color: green,
+        label: '当前 ai_key',
+        sub: imageTranslateAiKey.isEmpty ? '还没有绑定' : imageTranslateAiKey,
+        chevron: false,
+        trailing: imageTranslateAiKey.isEmpty
+            ? null
+            : IconButton(
+                icon: Icon(Ionicons.copy_outline, size: 18, color: c.mute),
+                onPressed: () async {
+                  await Clipboard.setData(ClipboardData(text: imageTranslateAiKey));
+                  if (context.mounted) {
+                    ScaffoldMessenger.of(context).showSnackBar(const SnackBar(content: Text('已复制 ai_key')));
+                  }
+                },
+              ),
+      ),
+      RowCard(
+        icon: Ionicons.refresh_outline,
+        color: green,
+        label: '刷新余额',
+        sub: imageTranslateAiKey.isEmpty
+            ? '绑定后显示剩余点数'
+            : '剩余 $_balance / 发放 $_granted${_expired ? '，已过期，不能翻译' : ''}',
+        onTap: _busy || imageTranslateAiKey.isEmpty ? null : () => _refreshBalance(),
+      ),
+      Padding(
+        padding: const EdgeInsets.fromLTRB(16, 8, 16, 14),
+        child: Column(
+          crossAxisAlignment: CrossAxisAlignment.stretch,
+          children: [
+            if (imageTranslateAiKey.isNotEmpty) ...[
+              LinearProgressIndicator(value: ratio),
+              const SizedBox(height: 10),
+            ],
+            Text(
+              '使用发电码兑换ai点，按用量扣点。\n延长发电时间的发电码不能再兑换ai点，反之亦然。\n发电时间和ai点各自计点，ai点比其他翻译接口性价比更高。',
+              style: TextStyle(fontSize: 12.5, height: 1.45, color: c.mute),
+            ),
+            if (_message.isNotEmpty) ...[
+              const SizedBox(height: 8),
+              Text(_message, style: TextStyle(fontSize: 12.5, color: c.sub)),
+            ],
+          ],
         ),
-        ListTile(
-          title: const Text('输入 ai_key 或发电码'),
-          subtitle: const Text('成功后更换当前绑定'),
-          onTap: _busy ? null : _bind,
-        ),
-        ListTile(
-          title: const Text('当前 ai_key'),
-          subtitle: Text(imageTranslateAiKey.isEmpty ? '还没有绑定' : imageTranslateAiKey),
-          trailing: imageTranslateAiKey.isEmpty
-              ? null
-              : IconButton(
-                  icon: const Icon(Icons.copy),
-                  onPressed: () async {
-                    await Clipboard.setData(ClipboardData(text: imageTranslateAiKey));
-                    if (context.mounted) {
-                      ScaffoldMessenger.of(context).showSnackBar(const SnackBar(content: Text('已复制 ai_key')));
-                    }
-                  },
-                ),
-        ),
-        ListTile(
-          title: const Text('刷新余额'),
-          subtitle: Text(imageTranslateAiKey.isEmpty
-              ? '绑定后显示剩余点数'
-              : '剩余 $_balance / 发放 $_granted${_expired ? '，已过期，不能翻译' : ''}'),
-          onTap: _busy || imageTranslateAiKey.isEmpty ? null : () => _refreshBalance(),
-        ),
-        if (imageTranslateAiKey.isNotEmpty)
-          Padding(
-            padding: const EdgeInsets.fromLTRB(16, 0, 16, 12),
-            child: LinearProgressIndicator(value: ratio),
-          ),
-        const Padding(
-          padding: EdgeInsets.fromLTRB(16, 0, 16, 12),
-          child: Text(
-            '使用发电码兑换ai点，按用量扣点。\n延长发电时间的发电码不能再兑换ai点，反之亦然。\n发电时间和ai点各自计点，ai点比其他翻译接口性价比更高。',
-          ),
-        ),
-        if (_message.isNotEmpty)
-          Padding(
-            padding: const EdgeInsets.fromLTRB(16, 0, 16, 12),
-            child: Text(_message),
-          ),
-      ],
-    );
+      ),
+    ]);
   }
 }

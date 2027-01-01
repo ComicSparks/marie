@@ -91,6 +91,10 @@ const Map<String, Map<String, String>> _extras = {
   '我的': {'zh-CN': '我的', 'en': 'Me', 'ja': 'マイ'},
   '賬號和網絡': {'zh-CN': '账号和网络', 'en': 'Account and network', 'ja': 'アカウントと回線'},
   '瀏覽器': {'zh-CN': '浏览器', 'en': 'Browser', 'ja': 'ブラウザ'},
+  '其他': {'zh-CN': '其他', 'en': 'Other', 'ja': 'その他'},
+  '屏幕刷新率': {'zh-CN': '屏幕刷新率', 'en': 'Refresh rate', 'ja': 'リフレッシュレート'},
+  '跟隨系統': {'zh-CN': '跟随系统', 'en': 'Follow system', 'ja': 'システムに合わせる'},
+  '{n} Hz': {'zh-CN': '{n} Hz', 'en': '{n} Hz', 'ja': '{n} Hz'},
   '發電': {'zh-CN': '发电', 'en': 'Support', 'ja': '支援'},
   '關於': {'zh-CN': '关于', 'en': 'About', 'ja': 'について'},
   '去發電': {'zh-CN': '去发电', 'en': 'Support Marie', 'ja': '支援する'},
@@ -131,5 +135,11 @@ const Map<String, Map<String, String>> _extras = {
     'zh-CN': '下次启动会回到浏览器',
     'en': 'The next launch opens the browser',
     'ja': '次回起動時はブラウザに戻ります',
+  },
+  '在線記錄': {'zh-CN': '在线记录', 'en': 'Online history', 'ja': 'オンライン履歴'},
+  '確定清除全部在線記錄?': {
+    'zh-CN': '确定清除全部在线记录?',
+    'en': 'Clear all online history?',
+    'ja': 'オンライン履歴をすべて削除しますか?',
   },
 };

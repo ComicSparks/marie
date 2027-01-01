@@ -5,6 +5,7 @@ import 'package:marie/src/rust/api/wax.dart' as rust;
 import '../basic/commons.dart';
 import '../basic/nav.dart';
 import '../configs/always_enter_browser.dart';
+import '../configs/android_display_mode.dart';
 import '../configs/list_mode.dart';
 import '../configs/passed.dart';
 import '../configs/login_state.dart';
@@ -225,8 +226,19 @@ class _MePageState extends State<MePage> {
               onTap: _clearCache,
             ),
           ]),
-          GroupLabel(t('瀏覽器')),
+          GroupLabel(t('其他')),
           CardGroup(children: [
+            if (displayModeSupported)
+              RowCard(
+                icon: Ionicons.speedometer_outline,
+                color: const Color(0xFF6B7280),
+                label: t('屏幕刷新率'),
+                value: displayModeCaption(),
+                onTap: () async {
+                  await chooseDisplayMode(context);
+                  if (mounted) setState(() {});
+                },
+              ),
             RowCard(
               icon: Ionicons.globe_outline,
               color: const Color(0xFF6B7280),

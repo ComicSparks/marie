@@ -52,7 +52,7 @@ class _ShelfPageState extends State<ShelfPage> {
                     scrollDirection: Axis.horizontal,
                     padding: const EdgeInsets.only(top: 4, bottom: 10),
                     child: AnimatedTabs(
-                      labels: [t('我的書架'), t('離線下載'), t('瀏覽記錄')],
+                      labels: [t('我的書架'), t('離線下載'), t('瀏覽記錄'), t('在線記錄')],
                       index: _tab,
                       onChanged: (i) => setState(() => _tab = i),
                     ),
@@ -68,6 +68,7 @@ class _ShelfPageState extends State<ShelfPage> {
                 _FavoritesTab(bottomInset: bottom),
                 _DownloadsTab(bottomInset: bottom, active: _tab == 1),
                 _HistoryTab(bottomInset: bottom, active: _tab == 2),
+                _OnlineHistoryTab(bottomInset: bottom, active: _tab == 3),
               ],
             ),
           ),
@@ -1125,6 +1126,232 @@ class _HistoryTabState extends State<_HistoryTab> {
                         buttons: [
                           Btn(t('繼續閱讀'), kind: BtnKind.primary, onTap: () {
                             openReader(context, e, initRank: _progress[e.id] ?? 0).then((_) => _reload());
+                          }),
+                          Btn(t('刪除記錄'), onTap: () => _delete([e.id])),
+                        ],
+                      ),
+                  if (_loading && _list.isNotEmpty) const LoadingFooter(),
+                  if (!_loading && _list.isNotEmpty && _page >= _maxPage) const EndFooter(),
+                ],
+              ),
+            ),
+          ),
+        ),
+      ],
+    );
+  }
+}
+
+// ---------------------------------------------------------------- 在線記錄
+
+class _OnlineHistoryTab extends StatefulWidget {
+  final double bottomInset;
+  final bool active;
+
+  const _OnlineHistoryTab({required this.bottomInset, required this.active});
+
+  @override
+  State<_OnlineHistoryTab> createState() => _OnlineHistoryTabState();
+}
+
+class _OnlineHistoryTabState extends State<_OnlineHistoryTab> {
+  final List<Album> _list = [];
+  final Map<int, int> _progress = {};
+  int _page = 1;
+  int _maxPage = 1;
+  bool _loading = false;
+  bool _grid = false;
+  bool _searching = false;
+  String _query = '';
+  bool _editing = false;
+  final Set<int> _selected = {};
+
+  @override
+  void initState() {
+    super.initState();
+    loginEvent.subscribe(_onLogin);
+    loadGrid('shelf-online-history', fallback: false).then((v) => mounted ? setState(() => _grid = v) : null);
+    _reload();
+  }
+
+  @override
+  void dispose() {
+    loginEvent.unsubscribe(_onLogin);
+    super.dispose();
+  }
+
+  void _onLogin(_) {
+    if (!mounted) return;
+    setState(() {});
+    if (isLogin) {
+      _reload();
+    } else {
+      setState(() {
+        _list.clear();
+        _progress.clear();
+        _editing = false;
+        _selected.clear();
+      });
+    }
+  }
+
+  @override
+  void didUpdateWidget(covariant _OnlineHistoryTab oldWidget) {
+    super.didUpdateWidget(oldWidget);
+    if (widget.active && !oldWidget.active) _reload();
+  }
+
+  Future<void> _reload() async {
+    if (!isLogin) return;
+    _list.clear();
+    _page = 1;
+    await _load(1);
+  }
+
+  Future<void> _load(int page) async {
+    if (!isLogin || _loading) return;
+    setState(() => _loading = true);
+    try {
+      final raw = await apiGet('history', query: {'page': page});
+      final r = AlbumPage.fromJson(raw, page);
+      for (final m in asMapList(raw['list'])) {
+        final id = asInt(m['id'] ?? m['aid']);
+        if (id <= 0) continue;
+        _progress[id] = asInt(m['readChIdx'] ?? m['read_page'] ?? m['page']);
+      }
+      if (!mounted) return;
+      setState(() {
+        if (page == 1) _list.clear();
+        _list.addAll(r.list);
+        _page = page;
+        _maxPage = r.pages;
+      });
+    } catch (_) {
+    } finally {
+      if (mounted) setState(() => _loading = false);
+    }
+  }
+
+  Future<void> _delete(Iterable<int> ids) async {
+    if (!await confirmSheet(context, t('確定刪除選中的 {n} 項?', {'n': ids.length}), danger: true, ok: t('刪除'))) {
+      return;
+    }
+    for (final id in ids.toList()) {
+      try {
+        await apiPost('history_del', {'aid': id});
+      } catch (_) {}
+    }
+    setState(() {
+      _editing = false;
+      _selected.clear();
+    });
+    _reload();
+  }
+
+  Future<void> _clearAll() async {
+    if (!await confirmSheet(context, t('確定清除全部在線記錄?'), danger: true, ok: t('清除'))) {
+      return;
+    }
+    try {
+      await apiPost('history_clear', {});
+    } catch (_) {}
+    _reload();
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    if (!isLogin) return const _LoginHint();
+    final c = context.c;
+    final list = _query.isEmpty ? _list : _list.where((e) => _matches(e.title, _query)).toList();
+    return Column(
+      children: [
+        if (_editing)
+          _EditBar(
+            selected: _selected.length,
+            allSelected: list.isNotEmpty && _selected.length == list.length,
+            onToggleAll: () => setState(() {
+              if (_selected.length == list.length) {
+                _selected.clear();
+              } else {
+                _selected.addAll(list.map((e) => e.id));
+              }
+            }),
+            onDelete: () => _delete(_selected),
+            onDone: () => setState(() {
+              _editing = false;
+              _selected.clear();
+            }),
+          )
+        else
+          _Toolbar(children: [
+            Text(t('共 {n} 本', {'n': _list.length}), style: TextStyle(fontSize: 12.5, color: c.mute)),
+            const Spacer(),
+            ToolChip(
+              icon: _searching ? Ionicons.close_circle_outline : Ionicons.search_outline,
+              filled: false,
+              onTap: () => setState(() {
+                _searching = !_searching;
+                if (!_searching) _query = '';
+              }),
+            ),
+            ToolChip(
+              icon: _grid ? Ionicons.list : Ionicons.grid_outline,
+              filled: false,
+              onTap: () {
+                setState(() => _grid = !_grid);
+                saveGrid('shelf-online-history', _grid);
+              },
+            ),
+            ToolChip(icon: Ionicons.create_outline, filled: false, onTap: () => setState(() => _editing = true)),
+            ToolChip(icon: Ionicons.trash_outline, color: MC.danger, filled: false, onTap: _clearAll),
+          ]),
+        if (_searching) _SearchBox(onChanged: (v) => setState(() => _query = v)),
+        Expanded(
+          child: NotificationListener<ScrollNotification>(
+            onNotification: (n) {
+              if (n is ScrollUpdateNotification &&
+                  n.metrics.extentAfter < 400 &&
+                  !_loading &&
+                  _page < _maxPage) {
+                _load(_page + 1);
+              }
+              return false;
+            },
+            child: RefreshIndicator(
+              color: c.blue,
+              backgroundColor: c.card,
+              onRefresh: _reload,
+              child: ListView(
+                physics: const AlwaysScrollableScrollPhysics(),
+                padding: EdgeInsets.fromLTRB(_grid && !_editing ? 11 : 14, 0, _grid && !_editing ? 11 : 14, widget.bottomInset),
+                children: [
+                  if (!_loading && list.isEmpty) EmptyView(text: t('暫無內容'), icon: Ionicons.time_outline),
+                  if (_grid && !_editing)
+                    CategoryGrid(
+                      albums: list,
+                      onTap: (a) => openDetail(context, a),
+                    )
+                  else
+                    for (final e in list)
+                      ShelfRow(
+                        cover: e.cover,
+                        title: e.title,
+                        editing: _editing,
+                        selected: _selected.contains(e.id),
+                        onTap: _editing
+                            ? () => setState(
+                                () => _selected.contains(e.id) ? _selected.remove(e.id) : _selected.add(e.id))
+                            : () => openDetail(context, e),
+                        onLongPress: () => setState(() {
+                          _editing = true;
+                          _selected.add(e.id);
+                        }),
+                        metas: [
+                          Meta(t('閱讀進度'), t('讀至 {p} 頁', {'p': (_progress[e.id] ?? 0) + 1})),
+                        ],
+                        buttons: [
+                          Btn(t('繼續閱讀'), kind: BtnKind.primary, onTap: () {
+                            openReader(context, e.toSimple(), initRank: _progress[e.id] ?? 0).then((_) => _reload());
                           }),
                           Btn(t('刪除記錄'), onTap: () => _delete([e.id])),
                         ],

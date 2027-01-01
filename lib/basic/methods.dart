@@ -57,17 +57,31 @@ class Methods {
     return 0;
   }
 
-  Future<List<String>> loadAndroidModes() async {
-    return List.of(await _channel.invokeMethod("androidGetModes"))
-        .map((e) => "$e")
-        .toList();
+  Future<List<String>> loadAndroidModes() => loadDisplayModes();
+
+  Future setAndroidMode(String androidDisplayMode) => setDisplayMode(androidDisplayMode);
+
+  Future<List<String>> loadDisplayModes() async {
+    if (Platform.isAndroid) {
+      return List.of(await _channel.invokeMethod("androidGetModes"))
+          .map((e) => "$e")
+          .toList();
+    }
+    if (Platform.isIOS) {
+      return List.of(await _channel.invokeMethod("iosGetRefreshRates"))
+          .map((e) => "$e")
+          .toList();
+    }
+    return [];
   }
 
-  Future setAndroidMode(String androidDisplayMode) {
-    return _channel.invokeMethod(
-      "androidSetMode",
-      {"mode": androidDisplayMode},
-    );
+  Future setDisplayMode(String mode) async {
+    if (Platform.isAndroid) {
+      return _channel.invokeMethod("androidSetMode", {"mode": mode});
+    }
+    if (Platform.isIOS) {
+      return _channel.invokeMethod("iosSetRefreshRate", {"mode": mode});
+    }
   }
 
   Future<String> androidDataLocal() async {

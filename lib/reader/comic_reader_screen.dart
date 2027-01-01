@@ -5,7 +5,9 @@ import 'package:event/event.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import 'package:marie/src/rust/api/types.dart';
+import 'package:marie/basic/api.dart';
 import 'package:marie/basic/methods.dart';
+import 'package:marie/configs/login_state.dart';
 import 'package:marie/configs/image_upscale.dart';
 import 'package:marie/configs/onnx_models.dart';
 import 'package:marie/configs/reader_controller_type.dart';
@@ -41,6 +43,56 @@ import 'package:marie/screens/components/reader_wheel.dart';
 import 'package:marie/screens/components/reading_session.dart';
 import 'package:marie/configs/webtoon_scroll_mode.dart';
 
+class _OnlineReadReporter {
+  static int? _aid;
+  static int _page = 0;
+  static int _t = 0;
+  static int currentPage = 0;
+
+  static void open(int aid, int initRank) {
+    currentPage = initRank;
+    if (!isLogin) {
+      return;
+    }
+    _aid = aid;
+    _page = 0;
+    _t = DateTime.now().millisecondsSinceEpoch;
+    _send(aid, 0);
+  }
+
+  static void onPage(int aid, int page) {
+    currentPage = page;
+    if (!isLogin || _aid != aid || page <= 0) {
+      return;
+    }
+    final delta = (page - _page).abs();
+    final elapsed = DateTime.now().millisecondsSinceEpoch - _t;
+    if (delta >= 10 || elapsed >= 30000) {
+      _page = page;
+      _t = DateTime.now().millisecondsSinceEpoch;
+      _send(aid, page);
+    }
+  }
+
+  static void flush(int aid, int page) {
+    if (!isLogin || _aid != aid || page <= 0) {
+      return;
+    }
+    if (page == _page) {
+      return;
+    }
+    _page = page;
+    _t = DateTime.now().millisecondsSinceEpoch;
+    _send(aid, page);
+  }
+
+  static void _send(int aid, int page) {
+    apiPost('read_mark', {'aid': aid, 'page': page}).then((_) {}, onError: (e) {
+      debugPrint('上报在线记录失败: $e');
+    });
+  }
+}
+
 class ComicReaderScreen extends StatefulWidget {
   final ComicSimple comic;
   final int initRank;
@@ -67,7 +119,8 @@ class ComicReaderScreen extends StatefulWidget {
   State<StatefulWidget> createState() => _ComicReaderScreenState();
 }
 
-class _ComicReaderScreenState extends State<ComicReaderScreen> {
+class _ComicReaderScreenState extends State<ComicReaderScreen>
+    with WidgetsBindingObserver {
   late ReaderType _readerType;
   late ReaderDirection _readerDirection;
   late Future<ComicPagesResult> _resultFuture;
@@ -110,8 +163,24 @@ class _ComicReaderScreenState extends State<ComicReaderScreen> {
     } else {
       methods.updateViewLog(widget.comic.id, widget.initRank);
     }
+    _OnlineReadReporter.open(widget.comic.id, widget.initRank);
+    WidgetsBinding.instance.addObserver(this);
     _load();
     super.initState();
+  }
+
+  @override
+  void didChangeAppLifecycleState(AppLifecycleState state) {
+    if (state != AppLifecycleState.resumed) {
+      _OnlineReadReporter.flush(widget.comic.id, _OnlineReadReporter.currentPage);
+    }
+  }
+
+  @override
+  void dispose() {
+    WidgetsBinding.instance.removeObserver(this);
+    _OnlineReadReporter.flush(widget.comic.id, _OnlineReadReporter.currentPage);
+    super.dispose();
   }
 
   @override
@@ -354,6 +423,7 @@ abstract class _ComicReaderState extends State<_ComicReader> {
                 widget.comic.id,
                 index,
               ); // 在后台线程入库
+        _OnlineReadReporter.onPage(widget.comic.id, index);
       });
     }
   }
@@ -384,6 +454,7 @@ abstract class _ComicReaderState extends State<_ComicReader> {
 
   @override
   void dispose() {
+    _OnlineReadReporter.flush(widget.comic.id, _current);
     _reading.close();
     _reading.sizes.removeListener(_onLayoutChanged);
     readerSideInsetListenable.removeListener(_onLayoutChanged);
