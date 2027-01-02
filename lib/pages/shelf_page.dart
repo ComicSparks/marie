@@ -67,8 +67,8 @@ class _ShelfPageState extends State<ShelfPage> {
               children: [
                 _FavoritesTab(bottomInset: bottom),
                 _DownloadsTab(bottomInset: bottom, active: _tab == 1),
-                _HistoryTab(bottomInset: bottom, active: _tab == 2),
-                _OnlineHistoryTab(bottomInset: bottom, active: _tab == 3),
+                _HistoryTab(bottomInset: bottom),
+                _OnlineHistoryTab(bottomInset: bottom),
               ],
             ),
           ),
@@ -452,12 +452,7 @@ class _FavoritesTabState extends State<_FavoritesTab> {
     final rank = _progress[a.id] ?? -1;
     await openReader(context, a.toSimple(), initRank: rank < 0 ? 0 : rank);
     _progress.remove(a.id);
-    if (_sortKey == 'read') {
-      _sorted = null;
-      _feedKey.currentState?.reload();
-    } else {
-      _loadProgress([a]);
-    }
+    await _loadProgress([a]);
   }
 
   List<Widget> _metas(Album a) {
@@ -939,9 +934,8 @@ class _DownloadsTabState extends State<_DownloadsTab> {
 
 class _HistoryTab extends StatefulWidget {
   final double bottomInset;
-  final bool active;
 
-  const _HistoryTab({required this.bottomInset, required this.active});
+  const _HistoryTab({required this.bottomInset});
 
   @override
   State<_HistoryTab> createState() => _HistoryTabState();
@@ -966,16 +960,17 @@ class _HistoryTabState extends State<_HistoryTab> {
     _reload();
   }
 
-  @override
-  void didUpdateWidget(covariant _HistoryTab oldWidget) {
-    super.didUpdateWidget(oldWidget);
-    if (widget.active && !oldWidget.active) _reload();
-  }
-
   Future<void> _reload() async {
     _list.clear();
     _page = 1;
     await _load(1);
+  }
+
+  Future<void> _refreshProgress(int id) async {
+    try {
+      final rank = await rust.loadComicViewLog(comicId: id);
+      if (mounted) setState(() => _progress[id] = rank);
+    } catch (_) {}
   }
 
   Future<void> _load(int page) async {
@@ -1125,7 +1120,7 @@ class _HistoryTabState extends State<_HistoryTab> {
                         ],
                         buttons: [
                           Btn(t('繼續閱讀'), kind: BtnKind.primary, onTap: () {
-                            openReader(context, e, initRank: _progress[e.id] ?? 0).then((_) => _reload());
+                            openReader(context, e, initRank: _progress[e.id] ?? 0).then((_) => _refreshProgress(e.id));
                           }),
                           Btn(t('刪除記錄'), onTap: () => _delete([e.id])),
                         ],
@@ -1146,9 +1141,8 @@ class _HistoryTabState extends State<_HistoryTab> {
 
 class _OnlineHistoryTab extends StatefulWidget {
   final double bottomInset;
-  final bool active;
 
-  const _OnlineHistoryTab({required this.bottomInset, required this.active});
+  const _OnlineHistoryTab({required this.bottomInset});
 
   @override
   State<_OnlineHistoryTab> createState() => _OnlineHistoryTabState();
@@ -1195,17 +1189,18 @@ class _OnlineHistoryTabState extends State<_OnlineHistoryTab> {
     }
   }
 
-  @override
-  void didUpdateWidget(covariant _OnlineHistoryTab oldWidget) {
-    super.didUpdateWidget(oldWidget);
-    if (widget.active && !oldWidget.active) _reload();
-  }
-
   Future<void> _reload() async {
     if (!isLogin) return;
     _list.clear();
     _page = 1;
     await _load(1);
+  }
+
+  Future<void> _refreshProgress(int id) async {
+    try {
+      final rank = await rust.loadComicViewLog(comicId: id);
+      if (mounted) setState(() => _progress[id] = rank);
+    } catch (_) {}
   }
 
   Future<void> _load(int page) async {
@@ -1351,7 +1346,7 @@ class _OnlineHistoryTabState extends State<_OnlineHistoryTab> {
                         ],
                         buttons: [
                           Btn(t('繼續閱讀'), kind: BtnKind.primary, onTap: () {
-                            openReader(context, e.toSimple(), initRank: _progress[e.id] ?? 0).then((_) => _reload());
+                            openReader(context, e.toSimple(), initRank: _progress[e.id] ?? 0).then((_) => _refreshProgress(e.id));
                           }),
                           Btn(t('刪除記錄'), onTap: () => _delete([e.id])),
                         ],
