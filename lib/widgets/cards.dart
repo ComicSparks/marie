@@ -2,6 +2,7 @@ import 'package:flutter/material.dart';
 import 'package:ionicons/ionicons.dart';
 
 import '../basic/api.dart';
+import '../configs/category_grid.dart';
 import '../i18n/i18n.dart';
 import '../theme/colors.dart';
 import 'net_image.dart';
@@ -270,14 +271,13 @@ class MiniCardWrap extends StatelessWidget {
   }
 }
 
-int categoryColumns(double width) => width >= 900 ? 4 : (width >= 600 ? 3 : 2);
-
 /// Grid card used by 分類 / 排行榜 / search lists.
 class CategoryCard extends StatelessWidget {
   final Album album;
   final VoidCallback onTap;
   final bool showRank;
   final bool cached;
+  final bool showTitle;
 
   const CategoryCard({
     super.key,
@@ -285,6 +285,7 @@ class CategoryCard extends StatelessWidget {
     required this.onTap,
     this.showRank = false,
     this.cached = false,
+    this.showTitle = true,
   });
 
   @override
@@ -309,91 +310,99 @@ class CategoryCard extends StatelessWidget {
                   fit: StackFit.expand,
                   children: [
                     NetImage(album.cover),
-                    Positioned(
-                      left: 0,
-                      right: 0,
-                      top: 0,
-                      height: box.maxHeight * 0.32,
-                      child: const DecoratedBox(decoration: BoxDecoration(gradient: _topShade)),
-                    ),
-                    Positioned(
-                      left: 0,
-                      right: 0,
-                      bottom: 0,
-                      height: box.maxHeight * 0.3,
-                      child: const DecoratedBox(decoration: BoxDecoration(gradient: _bottomShade)),
-                    ),
-                    Positioned(
-                      left: 7,
-                      top: 6,
-                      child: showRank && album.rank > 0
-                          ? _RankBadge(album.rank)
-                          : Text(
-                              album.isSeries && album.chapters > 0
-                                  ? t('{n}話', {'n': album.chapters})
-                                  : (album.pages > 0 ? '${album.pages}P' : ''),
-                              style: const TextStyle(
-                                color: Colors.white,
-                                fontSize: 10.5,
-                                fontWeight: FontWeight.w700,
-                              ),
-                            ),
-                    ),
-                    if (album.category.isNotEmpty)
+                    if (showTitle) ...[
                       Positioned(
-                        right: 7,
+                        left: 0,
+                        right: 0,
+                        top: 0,
+                        height: box.maxHeight * 0.32,
+                        child: const DecoratedBox(decoration: BoxDecoration(gradient: _topShade)),
+                      ),
+                      Positioned(
+                        left: 0,
+                        right: 0,
+                        bottom: 0,
+                        height: box.maxHeight * 0.3,
+                        child: const DecoratedBox(decoration: BoxDecoration(gradient: _bottomShade)),
+                      ),
+                      Positioned(
+                        left: 7,
                         top: 6,
-                        child: ConstrainedBox(
-                          constraints: BoxConstraints(maxWidth: box.maxWidth * 0.72),
-                          child: Text(
-                            album.category,
-                            maxLines: 1,
-                            overflow: TextOverflow.ellipsis,
-                            style: const TextStyle(color: Colors.white, fontSize: 10, fontWeight: FontWeight.w600),
+                        child: showRank && album.rank > 0
+                            ? _RankBadge(album.rank)
+                            : Text(
+                                album.isSeries && album.chapters > 0
+                                    ? t('{n}話', {'n': album.chapters})
+                                    : (album.pages > 0 ? '${album.pages}P' : ''),
+                                style: const TextStyle(
+                                  color: Colors.white,
+                                  fontSize: 10.5,
+                                  fontWeight: FontWeight.w700,
+                                ),
+                              ),
+                      ),
+                      if (album.category.isNotEmpty)
+                        Positioned(
+                          right: 7,
+                          top: 6,
+                          child: ConstrainedBox(
+                            constraints: BoxConstraints(maxWidth: box.maxWidth * 0.72),
+                            child: Text(
+                              album.category,
+                              maxLines: 1,
+                              overflow: TextOverflow.ellipsis,
+                              style: const TextStyle(color: Colors.white, fontSize: 10, fontWeight: FontWeight.w600),
+                            ),
                           ),
                         ),
+                      Positioned(
+                        left: 7,
+                        bottom: 24,
+                        child: SeriesTags(isSeries: album.isSeries, status: album.seriesStatus),
                       ),
-                    Positioned(
-                      left: 7,
-                      bottom: 24,
-                      child: SeriesTags(isSeries: album.isSeries, status: album.seriesStatus),
-                    ),
-                    Positioned(
-                      left: 7,
-                      right: 7,
-                      bottom: 6,
-                      child: Row(
-                        children: [
-                          if (album.favs > 0) ...[
-                            const Icon(Ionicons.heart, size: 11, color: MC.heart),
-                            const SizedBox(width: 3),
-                            Text(
-                              formatCount(album.favs),
-                              style: const TextStyle(color: Colors.white, fontSize: 10.5, fontWeight: FontWeight.w600),
-                            ),
-                          ] else if (album.time.isNotEmpty)
-                            Text(
-                              album.time,
-                              style: const TextStyle(color: Colors.white, fontSize: 10.5, fontWeight: FontWeight.w600),
-                            ),
-                          const Spacer(),
-                          if (cached) const CachedBadge(),
-                        ],
+                      Positioned(
+                        left: 7,
+                        right: 7,
+                        bottom: 6,
+                        child: Row(
+                          children: [
+                            if (album.favs > 0) ...[
+                              const Icon(Ionicons.heart, size: 11, color: MC.heart),
+                              const SizedBox(width: 3),
+                              Text(
+                                formatCount(album.favs),
+                                style: const TextStyle(color: Colors.white, fontSize: 10.5, fontWeight: FontWeight.w600),
+                              ),
+                            ] else if (album.time.isNotEmpty)
+                              Text(
+                                album.time,
+                                style: const TextStyle(color: Colors.white, fontSize: 10.5, fontWeight: FontWeight.w600),
+                              ),
+                            const Spacer(),
+                            if (cached) const CachedBadge(),
+                          ],
+                        ),
                       ),
-                    ),
+                    ] else if (showRank && album.rank > 0)
+                      Positioned(
+                        left: 7,
+                        top: 6,
+                        child: _RankBadge(album.rank),
+                      ),
                   ],
                 );
               }),
             ),
-            Padding(
-              padding: const EdgeInsets.fromLTRB(7, 7, 7, 9),
-              child: Text(
-                album.title,
-                maxLines: 2,
-                overflow: TextOverflow.ellipsis,
-                style: TextStyle(fontSize: 12.5, height: 1.3, fontWeight: FontWeight.w600, color: c.text),
+            if (showTitle)
+              Padding(
+                padding: const EdgeInsets.fromLTRB(7, 7, 7, 9),
+                child: Text(
+                  album.title,
+                  maxLines: 2,
+                  overflow: TextOverflow.ellipsis,
+                  style: TextStyle(fontSize: 12.5, height: 1.3, fontWeight: FontWeight.w600, color: c.text),
+                ),
               ),
-            ),
           ],
         ),
       ),
@@ -453,8 +462,8 @@ class CachedBadge extends StatelessWidget {
   }
 }
 
-/// Grid of [CategoryCard]s with 2/3/4 columns.
-class CategoryGrid extends StatelessWidget {
+/// Grid of [CategoryCard]s. Column count and cover details follow category grid settings.
+class CategoryGrid extends StatefulWidget {
   final List<Album> albums;
   final void Function(Album) onTap;
   final bool showRank;
@@ -469,33 +478,54 @@ class CategoryGrid extends StatelessWidget {
   });
 
   @override
+  State<CategoryGrid> createState() => _CategoryGridState();
+}
+
+class _CategoryGridState extends State<CategoryGrid> {
+  @override
+  void initState() {
+    super.initState();
+    categoryGridEvent.subscribe(_rebuild);
+  }
+
+  @override
+  void dispose() {
+    categoryGridEvent.unsubscribe(_rebuild);
+    super.dispose();
+  }
+
+  void _rebuild(_) {
+    if (mounted) setState(() {});
+  }
+
+  @override
   Widget build(BuildContext context) {
-    return LayoutBuilder(builder: (context, box) {
-      final cols = categoryColumns(box.maxWidth);
-      final rows = <Widget>[];
-      for (var i = 0; i < albums.length; i += cols) {
-        rows.add(Row(
-          crossAxisAlignment: CrossAxisAlignment.start,
-          children: [
-            for (var j = 0; j < cols; j++)
-              Expanded(
-                child: Padding(
-                  padding: const EdgeInsets.only(left: 3, right: 3, bottom: 6),
-                  child: i + j < albums.length
-                      ? CategoryCard(
-                          album: albums[i + j],
-                          showRank: showRank,
-                          cached: cached.contains(albums[i + j].id),
-                          onTap: () => onTap(albums[i + j]),
-                        )
-                      : const SizedBox.shrink(),
-                ),
+    final cols = categoryColumnCount;
+    final showTitle = categoryShowTitle;
+    final rows = <Widget>[];
+    for (var i = 0; i < widget.albums.length; i += cols) {
+      rows.add(Row(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          for (var j = 0; j < cols; j++)
+            Expanded(
+              child: Padding(
+                padding: const EdgeInsets.only(left: 3, right: 3, bottom: 6),
+                child: i + j < widget.albums.length
+                    ? CategoryCard(
+                        album: widget.albums[i + j],
+                        showRank: widget.showRank,
+                        cached: widget.cached.contains(widget.albums[i + j].id),
+                        showTitle: showTitle,
+                        onTap: () => widget.onTap(widget.albums[i + j]),
+                      )
+                    : const SizedBox.shrink(),
               ),
-          ],
-        ));
-      }
-      return Column(children: rows);
-    });
+            ),
+        ],
+      ));
+    }
+    return Column(children: rows);
   }
 }
 

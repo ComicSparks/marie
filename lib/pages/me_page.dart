@@ -6,6 +6,7 @@ import '../basic/commons.dart';
 import '../basic/nav.dart';
 import '../configs/always_enter_browser.dart';
 import '../configs/android_display_mode.dart';
+import '../configs/category_grid.dart';
 import '../configs/list_mode.dart';
 import '../configs/passed.dart';
 import '../configs/login_state.dart';
@@ -39,6 +40,7 @@ class _MePageState extends State<MePage> {
     recommendLinksEvent.subscribe(_rebuild);
     versionEvent.subscribe(_rebuild);
     listModeEvent.subscribe(_rebuild);
+    categoryGridEvent.subscribe(_rebuild);
   }
 
   @override
@@ -47,6 +49,7 @@ class _MePageState extends State<MePage> {
     recommendLinksEvent.unsubscribe(_rebuild);
     versionEvent.unsubscribe(_rebuild);
     listModeEvent.unsubscribe(_rebuild);
+    categoryGridEvent.unsubscribe(_rebuild);
     super.dispose();
   }
 
@@ -187,6 +190,41 @@ class _MePageState extends State<MePage> {
               (ListMode.paged, t('分頁'), Ionicons.document_text_outline),
             ],
           ),
+          const SizedBox(height: 12),
+          CardGroup(children: [
+            RowCard(
+              icon: Ionicons.text_outline,
+              color: const Color(0xFF2F7DF6),
+              label: t('網格顯示標題'),
+              chevron: false,
+              trailing: IgnorePointer(
+                child: Switch(
+                  value: categoryShowTitle,
+                  onChanged: (_) {},
+                ),
+              ),
+              onTap: () async {
+                await setCategoryShowTitle(!categoryShowTitle);
+                if (mounted) setState(() {});
+              },
+            ),
+            RowCard(
+              icon: Ionicons.grid_outline,
+              color: const Color(0xFF8B5CF6),
+              label: t('網格每行列數'),
+              value: '$categoryColumnCount',
+              onTap: () async {
+                final v = await showChoiceSheet<int>(
+                  context,
+                  title: t('網格每行列數'),
+                  selected: categoryColumnCount,
+                  items: [for (var n = 1; n <= 10; n++) (n, '$n')],
+                );
+                if (v != null) await setCategoryColumnCount(v);
+                if (mounted) setState(() {});
+              },
+            ),
+          ]),
           const SizedBox(height: 12),
           CardGroup(children: [
             RowCard(

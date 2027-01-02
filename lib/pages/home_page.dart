@@ -36,7 +36,7 @@ class HomePage extends StatefulWidget {
 }
 
 class _HomePageState extends State<HomePage> {
-  int _tab = 0;
+  int _tab = 1;
   int _cateId = 0;
   String _rankType = 'week';
   int _rankCate = 0;

@@ -136,6 +136,8 @@ const Map<String, Map<String, String>> _extras = {
     'en': 'The next launch opens the browser',
     'ja': '次回起動時はブラウザに戻ります',
   },
+  '網格顯示標題': {'zh-CN': '网格显示标题', 'en': 'Show titles in grid', 'ja': 'グリッドにタイトルを表示'},
+  '網格每行列數': {'zh-CN': '网格每行列数', 'en': 'Grid columns', 'ja': 'グリッドの列数'},
   '在線記錄': {'zh-CN': '在线记录', 'en': 'Online history', 'ja': 'オンライン履歴'},
   '確定清除全部在線記錄?': {
     'zh-CN': '确定清除全部在线记录?',

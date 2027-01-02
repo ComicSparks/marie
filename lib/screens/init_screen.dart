@@ -37,6 +37,7 @@ import '../configs/versions.dart';
 import '../configs/view_log_clean.dart';
 import '../configs/volume_controller.dart';
 import '../configs/webtoon_scroll_mode.dart';
+import '../configs/category_grid.dart';
 import '../configs/list_mode.dart';
 import '../i18n/i18n.dart';
 import '../screens/unlock_browser_screen.dart';
@@ -75,6 +76,7 @@ class _InitScreenState extends State<InitScreen> {
     await initTheme();
     await initI18n();
     await initListMode();
+    await initCategoryGrid();
     await initPagerColumnCount();
     await initPagerControllerMode();
     await initPagerViewMode();
